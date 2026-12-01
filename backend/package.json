@@ -6,7 +6,9 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "seed": "node seed.js"
+    "seed": "node seed.js",
+    "backup": "node scripts/backup_db.js",
+    "restore:local": "node scripts/restore_db.js"
   },
   "dependencies": {
     "cors": "^2.8.5",

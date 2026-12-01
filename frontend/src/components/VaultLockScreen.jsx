@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { 
   ShieldCheck, Lock, Unlock, Eye, EyeOff, Sparkles, AlertCircle, ArrowRight, User, Compass,
-  Github, Linkedin, Instagram, Code2, Check
+  Github, Linkedin, Instagram, Code2, Check, UserPlus, KeyRound
 } from 'lucide-react';
 import appLogo from '../assets/logo.png';
 
@@ -14,7 +14,11 @@ const DiscordIcon = ({ className = "w-3.5 h-3.5" }) => (
 export default function VaultLockScreen({ apiUrl, API_URL, onUnlock, onUnlockSuccess }) {
   const effectiveApiUrl = (apiUrl || API_URL || '/api').replace(/\/$/, '');
   const handleSuccess = onUnlock || onUnlockSuccess || (() => {});
+  const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
   const [username, setUsername] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [discordHandle, setDiscordHandle] = useState('');
+  const [inviteCode, setInviteCode] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -43,37 +47,58 @@ export default function VaultLockScreen({ apiUrl, API_URL, onUnlock, onUnlockSuc
       return;
     }
 
+    if (authMode === 'register' && !inviteCode.trim()) {
+      setError('Necesitas un código de invitación de comunidad para registrarte');
+      triggerShake();
+      return;
+    }
+
     setLoading(true);
     setError('');
 
     try {
-      const res = await fetch(`${effectiveApiUrl}/auth/login`, {
+      const endpoint = authMode === 'register' ? `${effectiveApiUrl}/auth/register` : `${effectiveApiUrl}/auth/login`;
+      const payload = authMode === 'register'
+        ? {
+            username: username.trim(),
+            display_name: displayName.trim() || username.trim(),
+            discord_handle: discordHandle.trim(),
+            invite_code: inviteCode.trim(),
+            password: password.trim()
+          }
+        : {
+            username: username.trim(),
+            password: password.trim()
+          };
+
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          username: username.trim(),
-          password: password.trim() 
-        })
+        body: JSON.stringify(payload)
       });
 
       const data = await res.json();
 
       if (res.ok && data.success && data.token) {
+        const userRole = data.role || 'user';
+        const resolvedUsername = data.username || username.trim();
         if (remember) {
           localStorage.setItem('riftbard_vault_token', data.token);
-          localStorage.setItem('riftbard_user_role', 'owner');
+          localStorage.setItem('riftbard_user_role', userRole);
+          localStorage.setItem('riftbard_username', resolvedUsername);
         } else {
           sessionStorage.setItem('riftbard_vault_token', data.token);
-          sessionStorage.setItem('riftbard_user_role', 'owner');
+          sessionStorage.setItem('riftbard_user_role', userRole);
+          sessionStorage.setItem('riftbard_username', resolvedUsername);
         }
         sessionStorage.removeItem('riftbard_guest_collection');
-        handleSuccess(data.token, 'owner');
+        handleSuccess(data.token, userRole, resolvedUsername);
       } else {
-        setError(data.error || 'Usuario o contraseña incorrectos');
+        setError(data.error || (authMode === 'register' ? 'No se pudo crear la cuenta' : 'Usuario o contraseña incorrectos'));
         triggerShake();
       }
     } catch (err) {
-      console.error('Login error:', err);
+      console.error('Auth error:', err);
       setError('No se pudo conectar con el servidor. Revisa tu conexión.');
       triggerShake();
     } finally {
@@ -141,13 +166,61 @@ export default function VaultLockScreen({ apiUrl, API_URL, onUnlock, onUnlockSuc
           </p>
         </div>
 
+        {/* Auth Mode Switcher */}
+        <div className="mt-5 grid grid-cols-2 gap-1 p-1 rounded-[10px] bg-subtle border border-line">
+          <button
+            type="button"
+            onClick={() => { setAuthMode('login'); setError(''); }}
+            className={`min-h-[36px] rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+              authMode === 'login'
+                ? 'bg-surface text-ink-primary shadow-sm border border-line'
+                : 'text-ink-secondary hover:text-ink-primary'
+            }`}
+          >
+            <Unlock className="w-3.5 h-3.5" />
+            <span>Iniciar sesión</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => { setAuthMode('register'); setError(''); }}
+            className={`min-h-[36px] rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+              authMode === 'register'
+                ? 'bg-surface text-ink-primary shadow-sm border border-line'
+                : 'text-ink-secondary hover:text-ink-primary'
+            }`}
+          >
+            <UserPlus className="w-3.5 h-3.5" />
+            <span>Crear cuenta</span>
+          </button>
+        </div>
+
         {/* Form */}
-        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+        <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
+          {authMode === 'register' && (
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold tracking-wider text-ink-secondary uppercase flex justify-between items-center px-0.5">
+                <span>Código de invitación</span>
+                <span className="text-[11px] text-[#B45309] font-medium">Comunidad local</span>
+              </label>
+              <div className="relative flex items-center">
+                <KeyRound className="absolute left-3.5 w-4 h-4 text-ink-muted pointer-events-none" />
+                <input
+                  type="text"
+                  value={inviteCode}
+                  onChange={(e) => setInviteCode(e.target.value)}
+                  placeholder="Ej. RB-CORUNA-2026"
+                  disabled={loading || guestLoading}
+                  className="w-full min-h-[42px] pl-10 pr-4 rounded-[10px] bg-surface border border-line hover:border-line-strong focus:border-[#B45309] focus:ring-2 focus:ring-[#B45309]/15 text-ink-primary placeholder-ink-muted text-base sm:text-sm transition-all outline-none font-mono uppercase"
+                />
+              </div>
+            </div>
+          )}
+
           {/* Username Input */}
           <div className="space-y-1.5">
             <label className="text-xs font-semibold tracking-wider text-ink-secondary uppercase flex justify-between items-center px-0.5">
               <span>Usuario</span>
-              <span className="text-[11px] text-ink-muted font-normal">Cuenta</span>
+              <span className="text-[11px] text-ink-muted font-normal">{authMode === 'register' ? 'Sin espacios' : 'Cuenta'}</span>
             </label>
             <div className="relative flex items-center">
               <User className="absolute left-3.5 w-4 h-4 text-ink-muted pointer-events-none" />
@@ -155,13 +228,44 @@ export default function VaultLockScreen({ apiUrl, API_URL, onUnlock, onUnlockSuc
                 type="text"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="Introduce tu usuario..."
+                placeholder={authMode === 'register' ? 'Ej. juan_tcg' : 'Introduce tu usuario...'}
                 autoFocus
                 disabled={loading || guestLoading}
-                className="w-full min-h-[44px] pl-10 pr-4 rounded-[10px] bg-surface border border-line hover:border-line-strong focus:border-[#B45309] focus:ring-2 focus:ring-[#B45309]/15 text-ink-primary placeholder-ink-muted text-base sm:text-sm transition-all outline-none font-medium"
+                className="w-full min-h-[42px] pl-10 pr-4 rounded-[10px] bg-surface border border-line hover:border-line-strong focus:border-[#B45309] focus:ring-2 focus:ring-[#B45309]/15 text-ink-primary placeholder-ink-muted text-base sm:text-sm transition-all outline-none font-medium"
               />
             </div>
           </div>
+
+          {authMode === 'register' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-[11px] font-semibold tracking-wider text-ink-secondary uppercase px-0.5">
+                  Nombre visible
+                </label>
+                <input
+                  type="text"
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="Opcional"
+                  disabled={loading || guestLoading}
+                  className="w-full min-h-[40px] px-3 rounded-[10px] bg-surface border border-line hover:border-line-strong focus:border-[#B45309] focus:ring-2 focus:ring-[#B45309]/15 text-ink-primary placeholder-ink-muted text-sm transition-all outline-none"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-semibold tracking-wider text-ink-secondary uppercase px-0.5">
+                  Discord
+                </label>
+                <input
+                  type="text"
+                  value={discordHandle}
+                  onChange={(e) => setDiscordHandle(e.target.value)}
+                  placeholder="Para intercambios"
+                  disabled={loading || guestLoading}
+                  className="w-full min-h-[40px] px-3 rounded-[10px] bg-surface border border-line hover:border-line-strong focus:border-[#B45309] focus:ring-2 focus:ring-[#B45309]/15 text-ink-primary placeholder-ink-muted text-sm transition-all outline-none"
+                />
+              </div>
+            </div>
+          )}
 
           {/* Password Input */}
           <div className="space-y-1.5">
@@ -221,11 +325,11 @@ export default function VaultLockScreen({ apiUrl, API_URL, onUnlock, onUnlockSuc
             {loading ? (
               <>
                 <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                <span>Verificando...</span>
+                <span>{authMode === 'register' ? 'Creando cuenta...' : 'Verificando...'}</span>
               </>
             ) : (
               <>
-                <span>Desbloquear Bóveda</span>
+                <span>{authMode === 'register' ? 'Crear cuenta y entrar' : 'Desbloquear Bóveda'}</span>
                 <ArrowRight className="w-4 h-4" />
               </>
             )}

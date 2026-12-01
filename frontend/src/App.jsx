@@ -4,6 +4,7 @@ import DeckManager from './components/DeckManager';
 import CardDetailModal from './components/CardDetailModal';
 import VaultLockScreen from './components/VaultLockScreen';
 import PublicSaleView from './components/PublicSaleView';
+import CommunityMarketView from './components/CommunityMarketView';
 import AddCustomItemModal, { PREDEFINED_EXPANSIONS } from './components/AddCustomItemModal';
 import LoopingCarousel from './components/LoopingCarousel';
 import appLogo from './assets/logo.png';
@@ -12,7 +13,7 @@ import {
   ChevronDown, RotateCcw, Check, ArrowUpDown, Flame, BookOpen,
   Lock, Compass, Sparkles, Tag, ShoppingBag, Copy,
   Share2, ExternalLink, Bookmark, BookmarkCheck, Shield, Menu, Sun, Moon,
-  Star, Eye
+  Star, Eye, Users
 } from 'lucide-react';
 
 const API_URL = import.meta.env.VITE_API_URL || (
@@ -217,15 +218,26 @@ function App() {
     const path = window.location.pathname.toLowerCase();
     const search = window.location.search.toLowerCase();
     const hash = window.location.hash.toLowerCase();
-    return path.startsWith('/venta') || search.includes('view=venta') || search.includes('share=venta') || hash.includes('venta');
+    return path.startsWith('/venta') || path.startsWith('/u/') || search.includes('view=venta') || search.includes('share=venta') || hash.includes('venta');
+  });
+  const [publicSaleUsername, setPublicSaleUsername] = useState(() => {
+    if (typeof window === 'undefined') return null;
+    const match = window.location.pathname.match(/^\/u\/([^/]+)/i);
+    return match ? decodeURIComponent(match[1]) : null;
   });
 
   useEffect(() => {
     const handleUrlChange = () => {
-      const path = window.location.pathname.toLowerCase();
+      const path = window.location.pathname;
+      const lower = path.toLowerCase();
       const search = window.location.search.toLowerCase();
       const hash = window.location.hash.toLowerCase();
-      if (path.startsWith('/venta') || search.includes('view=venta') || search.includes('share=venta') || hash.includes('venta')) {
+      const userMatch = path.match(/^\/u\/([^/]+)/i);
+      if (userMatch) {
+        setPublicSaleUsername(decodeURIComponent(userMatch[1]));
+        setIsPublicSaleMode(true);
+      } else if (lower.startsWith('/venta') || search.includes('view=venta') || search.includes('share=venta') || hash.includes('venta')) {
+        setPublicSaleUsername(null);
         setIsPublicSaleMode(true);
       }
     };
@@ -796,8 +808,12 @@ function App() {
   };
 
   const [userRole, setUserRole] = useState(() => {
-    return localStorage.getItem('riftbard_user_role') || sessionStorage.getItem('riftbard_user_role') || 'owner';
+    return localStorage.getItem('riftbard_user_role') || sessionStorage.getItem('riftbard_user_role') || 'user';
   });
+  const [currentUsername, setCurrentUsername] = useState(() => {
+    return localStorage.getItem('riftbard_username') || sessionStorage.getItem('riftbard_username') || '';
+  });
+  const isAdmin = userRole === 'admin' || userRole === 'owner';
 
   const fetchCollection = async () => {
     if (userRole === 'guest') {
@@ -851,8 +867,11 @@ function App() {
         if (res.ok) {
           const data = await res.json();
           setIsAuthenticated(true);
-          const currentRole = data.role || 'owner';
+          const currentRole = data.role || 'user';
           setUserRole(currentRole);
+          if (data.username) {
+            setCurrentUsername(data.username);
+          }
           if (currentRole === 'guest') {
             sessionStorage.setItem('riftbard_user_role', 'guest');
           }
@@ -1015,9 +1034,10 @@ function App() {
     }
   };
 
-  const handleUnlockSuccess = (token, role = 'owner') => {
+  const handleUnlockSuccess = (token, role = 'user', username = '') => {
     setIsAuthenticated(true);
     setUserRole(role);
+    setCurrentUsername(username || '');
     if (role === 'guest') {
       sessionStorage.setItem('riftbard_user_role', 'guest');
       sessionStorage.removeItem('riftbard_guest_collection');
@@ -1033,14 +1053,17 @@ function App() {
   const handleLockVault = () => {
     localStorage.removeItem('riftbard_vault_token');
     localStorage.removeItem('riftbard_user_role');
+    localStorage.removeItem('riftbard_username');
     sessionStorage.removeItem('riftbard_vault_token');
     sessionStorage.removeItem('riftbard_user_role');
+    sessionStorage.removeItem('riftbard_username');
     sessionStorage.removeItem('riftbard_guest_collection');
     sessionStorage.removeItem('riftbard_guest_decks');
     sessionStorage.removeItem('riftbard_guest_manual_sales');
     sessionStorage.removeItem('riftbard_guest_wishlist');
     setIsAuthenticated(false);
-    setUserRole('owner');
+    setUserRole('user');
+    setCurrentUsername('');
     setCollection({});
     setManualSales({});
     setWishlist({});
@@ -1249,7 +1272,8 @@ function App() {
   };
 
   const handleShareSaleLink = () => {
-    const shareUrl = `${window.location.origin}/venta`;
+    const sharePath = currentUsername ? `/u/${encodeURIComponent(currentUsername)}` : '/venta';
+    const shareUrl = `${window.location.origin}${sharePath}`;
     navigator.clipboard.writeText(shareUrl);
     setCopiedShareLink(true);
     setTimeout(() => setCopiedShareLink(false), 2500);
@@ -1347,8 +1371,10 @@ function App() {
   if (isPublicSaleMode) {
     return (
       <PublicSaleView
+        username={publicSaleUsername}
         onExitPublicMode={() => {
           setIsPublicSaleMode(false);
+          setPublicSaleUsername(null);
           if (window.history.pushState) {
             window.history.pushState({}, '', '/');
           }
@@ -1398,12 +1424,12 @@ function App() {
                   </span>
                 </div>
 
-                {/* Desktop Tab Switcher: Cards vs Decks */}
+                {/* Desktop Tab Switcher: Cards vs Decks vs Community */}
                 <div className="hidden md:flex items-center gap-1 bg-subtle border border-line p-1 rounded-[10px]">
                   <button
                     type="button"
                     onClick={() => setMainTab('cards')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${mainTab === 'cards'
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${mainTab === 'cards'
                         ? 'bg-[#B45309] text-white'
                         : 'text-ink-secondary hover:text-ink-primary hover:bg-surface/60'
                       }`}
@@ -1413,12 +1439,22 @@ function App() {
                   <button
                     type="button"
                     onClick={() => { setMainTab('decks'); setShowCardFilters(false); }}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${mainTab === 'decks'
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${mainTab === 'decks'
                         ? 'bg-[#B45309] text-white'
                         : 'text-ink-secondary hover:text-ink-primary hover:bg-surface/60'
                       }`}
                   >
                     <BookOpen size={14} /> <span>Mazos</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setMainTab('community'); setShowCardFilters(false); }}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${mainTab === 'community'
+                        ? 'bg-[#B45309] text-white'
+                        : 'text-ink-secondary hover:text-ink-primary hover:bg-surface/60'
+                      }`}
+                  >
+                    <Users size={14} /> <span>Comunidad</span>
                   </button>
                 </div>
               </div>
@@ -1458,28 +1494,28 @@ function App() {
                 </button>
 
                 {/* Desktop-only quick actions (in mobile they live in the Menú Action Sheet) */}
-                {userRole === 'owner' && (
-                  <button
-                    type="button"
-                    onClick={() => setShowAddCustomModal(true)}
-                    title="Añadir carta o producto manual"
-                    className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#B45309] hover:bg-[#92400E] text-white transition-colors cursor-pointer"
-                  >
-                    <Plus size={13} />
-                    <span>Añadir</span>
-                  </button>
-                )}
-                {userRole !== 'guest' && (
-                  <button
-                    type="button"
-                    onClick={syncDatabase}
-                    disabled={syncing}
-                    title="Sincronizar cartas con RiftHunt API"
-                    className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-line bg-surface hover:bg-subtle text-ink-primary transition-colors disabled:opacity-50"
-                  >
-                    <Database size={13} className={syncing ? 'animate-spin text-[#B45309]' : 'text-ink-secondary'} />
-                    <span>{syncing ? 'Sincronizando...' : 'Sync'}</span>
-                  </button>
+                {isAdmin && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setShowAddCustomModal(true)}
+                      title="Añadir carta o producto manual"
+                      className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#B45309] hover:bg-[#92400E] text-white transition-colors cursor-pointer"
+                    >
+                      <Plus size={13} />
+                      <span>Añadir</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={syncDatabase}
+                      disabled={syncing}
+                      title="Sincronizar cartas con RiftHunt API"
+                      className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-line bg-surface hover:bg-subtle text-ink-primary transition-colors disabled:opacity-50"
+                    >
+                      <Database size={13} className={syncing ? 'animate-spin text-[#B45309]' : 'text-ink-secondary'} />
+                      <span>{syncing ? 'Sincronizando...' : 'Sync'}</span>
+                    </button>
+                  </>
                 )}
 
                 <button
@@ -1866,7 +1902,7 @@ function App() {
                         </button>
 
                         <a
-                          href="/venta"
+                          href={currentUsername ? `/u/${encodeURIComponent(currentUsername)}` : '/venta'}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="min-h-[42px] px-3 py-2 rounded-[10px] text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 border bg-app hover:bg-subtle text-ink-primary border-line"
@@ -2057,7 +2093,7 @@ function App() {
                   </button>
                   {userRole !== 'guest' && (
                     <a
-                      href="/venta"
+                      href={currentUsername ? `/u/${encodeURIComponent(currentUsername)}` : '/venta'}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="min-h-[42px] px-3 py-2 rounded-[10px] text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 border bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-[#1D4ED8] dark:text-blue-300 border-blue-200 dark:border-blue-800"
@@ -2247,6 +2283,77 @@ function App() {
           </div>
 
         </main>
+      ) : mainTab === 'community' ? (
+        /* Comunidad y Mercado Local */
+        <div className="w-full min-w-0 flex-1 flex flex-col h-screen overflow-hidden relative pb-16 md:pb-0">
+          <header className="border-b border-line px-3 sm:px-6 py-2.5 sm:py-3 sticky top-0 z-30 flex items-center justify-between gap-2 sm:gap-4 bg-surface/95 backdrop-blur-md">
+            <div className="flex items-center gap-2 sm:gap-4">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-[10px] bg-subtle border border-line flex items-center justify-center overflow-hidden p-0.5 shrink-0">
+                  <img src={appLogo} alt="RiftBard Logo" className="w-full h-full object-contain rounded-lg" />
+                </div>
+                <span className="text-base sm:text-xl font-display font-extrabold text-ink-primary tracking-tight">
+                  RiftBard
+                </span>
+              </div>
+
+              <div className="hidden md:flex items-center gap-1 bg-subtle border border-line p-1 rounded-[10px]">
+                <button
+                  type="button"
+                  onClick={() => setMainTab('cards')}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 text-ink-secondary hover:text-ink-primary hover:bg-surface/60 cursor-pointer"
+                >
+                  <Layers size={14} /> <span>Cartas</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMainTab('decks')}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 text-ink-secondary hover:text-ink-primary hover:bg-surface/60 cursor-pointer"
+                >
+                  <BookOpen size={14} /> <span>Mazos</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMainTab('community')}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 bg-[#B45309] text-white cursor-pointer"
+                >
+                  <Users size={14} /> <span>Comunidad</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {currentUsername && (
+                <span className="hidden sm:inline-flex items-center px-2.5 py-1 rounded-lg bg-subtle border border-line text-xs font-semibold text-ink-secondary">
+                  @{currentUsername}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="w-8 h-8 rounded-lg border border-line bg-surface hover:bg-subtle flex items-center justify-center text-ink-secondary hover:text-ink-primary transition-colors cursor-pointer"
+                aria-label="Cambiar tema"
+              >
+                {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+              </button>
+              <button
+                type="button"
+                onClick={handleLockVault}
+                className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-line bg-surface hover:bg-red-50 text-ink-secondary hover:text-[#B91C1C] hover:border-red-200 transition-colors cursor-pointer"
+              >
+                <Lock size={13} />
+                <span>{userRole === 'guest' ? 'Salir' : 'Bloquear'}</span>
+              </button>
+            </div>
+          </header>
+
+          <CommunityMarketView
+            apiUrl={API_URL}
+            allCards={allCards}
+            userRole={userRole}
+            currentUsername={currentUsername}
+          />
+        </div>
       ) : (
         /* Mazos Section */
         <div className="w-full min-w-0 flex-1 flex flex-col h-screen overflow-hidden relative pb-16 md:pb-0">
@@ -2268,16 +2375,23 @@ function App() {
                 <button
                   type="button"
                   onClick={() => setMainTab('cards')}
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 text-ink-secondary hover:text-ink-primary hover:bg-surface/60"
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 text-ink-secondary hover:text-ink-primary hover:bg-surface/60 cursor-pointer"
                 >
                   <Layers size={14} /> <span>Cartas</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setMainTab('decks')}
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 bg-[#B45309] text-white"
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 bg-[#B45309] text-white cursor-pointer"
                 >
                   <BookOpen size={14} /> <span>Mazos</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMainTab('community')}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 text-ink-secondary hover:text-ink-primary hover:bg-surface/60 cursor-pointer"
+                >
+                  <Users size={14} /> <span>Comunidad</span>
                 </button>
               </div>
             </div>
@@ -2377,6 +2491,17 @@ function App() {
         </button>
         <button
           type="button"
+          onClick={() => { setMainTab('community'); setShowCardFilters(false); setShowMobileMenu(false); }}
+          className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-[10px] text-xs font-semibold transition-colors ${mainTab === 'community' && !showMobileMenu
+              ? 'text-[#B45309] bg-[#FFFBEB] dark:bg-amber-950/50'
+              : 'text-ink-secondary hover:text-ink-primary'
+            }`}
+        >
+          <Users size={18} />
+          <span>Comunidad</span>
+        </button>
+        <button
+          type="button"
           onClick={() => setShowMobileMenu(true)}
           className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-[10px] text-xs font-semibold transition-colors ${showMobileMenu
               ? 'text-[#B45309] bg-[#FFFBEB] dark:bg-amber-950/50'
@@ -2422,32 +2547,36 @@ function App() {
 
             {userRole !== 'guest' && (
               <>
-                <button
-                  type="button"
-                  onClick={() => { setShowMobileMenu(false); setShowAddCustomModal(true); }}
-                  className="w-full min-h-[48px] px-4 rounded-xl bg-[#FFFBEB] dark:bg-amber-950/40 hover:bg-[#FEF3C7] border border-[#FDE68A] dark:border-amber-700/60 text-[#92400E] dark:text-amber-300 text-sm font-semibold flex items-center gap-3"
-                >
-                  <Plus size={18} className="text-[#B45309] dark:text-amber-400" />
-                  <span>Añadir carta o producto manual</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setShowMobileMenu(false); syncDatabase(); }}
-                  disabled={syncing}
-                  className="w-full min-h-[48px] px-4 rounded-xl bg-app hover:bg-subtle border border-line text-ink-primary text-sm font-semibold flex items-center gap-3"
-                >
-                  <Database size={18} className={syncing ? 'animate-spin text-[#B45309]' : 'text-[#B45309]'} />
-                  <span>{syncing ? 'Sincronizando catálogo...' : 'Sincronizar catálogo (RiftHunt)'}</span>
-                </button>
+                {isAdmin && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => { setShowMobileMenu(false); setShowAddCustomModal(true); }}
+                      className="w-full min-h-[48px] px-4 rounded-xl bg-[#FFFBEB] dark:bg-amber-950/40 hover:bg-[#FEF3C7] border border-[#FDE68A] dark:border-amber-700/60 text-[#92400E] dark:text-amber-300 text-sm font-semibold flex items-center gap-3"
+                    >
+                      <Plus size={18} className="text-[#B45309] dark:text-amber-400" />
+                      <span>Añadir carta o producto manual</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setShowMobileMenu(false); syncDatabase(); }}
+                      disabled={syncing}
+                      className="w-full min-h-[48px] px-4 rounded-xl bg-app hover:bg-subtle border border-line text-ink-primary text-sm font-semibold flex items-center gap-3"
+                    >
+                      <Database size={18} className={syncing ? 'animate-spin text-[#B45309]' : 'text-[#B45309]'} />
+                      <span>{syncing ? 'Sincronizando catálogo...' : 'Sincronizar catálogo (RiftHunt)'}</span>
+                    </button>
+                  </>
+                )}
                 <a
-                  href="/venta"
+                  href={currentUsername ? `/u/${encodeURIComponent(currentUsername)}` : '/venta'}
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={() => setShowMobileMenu(false)}
                   className="w-full min-h-[48px] px-4 rounded-xl bg-app hover:bg-subtle border border-line text-ink-primary text-sm font-semibold flex items-center gap-3"
                 >
                   <ExternalLink size={18} className="text-[#15803D]" />
-                  <span>Abrir escaparate público (/venta)</span>
+                  <span>Abrir mi escaparate público</span>
                 </a>
               </>
             )}

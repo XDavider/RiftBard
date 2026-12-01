@@ -8,4 +8,5 @@ build/
 .vscode/
 backend/backups/
 *.log
+supabase/migrations
 Capturas/

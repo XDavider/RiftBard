@@ -161,8 +161,9 @@ function CardInspect3DModal({ card, onClose }) {
   );
 }
 
-export default function PublicSaleView() {
+export default function PublicSaleView({ username = null, onExitPublicMode = null }) {
   const [loading, setLoading] = useState(true);
+  const [notFoundError, setNotFoundError] = useState(false);
   const [saleData, setSaleData] = useState({ owner: {}, stats: {}, cards: [] });
   const [search, setSearch] = useState('');
   const [selectedDomains, setSelectedDomains] = useState([]);
@@ -213,7 +214,15 @@ export default function PublicSaleView() {
     const fetchPublicSale = async () => {
       try {
         setLoading(true);
-        const res = await fetch(`${API_URL}/public/sale`);
+        setNotFoundError(false);
+        const endpoint = username
+          ? `${API_URL}/public/sale/${encodeURIComponent(username)}`
+          : `${API_URL}/public/sale`;
+        const res = await fetch(endpoint);
+        if (res.status === 404) {
+          setNotFoundError(true);
+          return;
+        }
         if (!res.ok) throw new Error('Error al cargar catálogo de venta');
         const data = await res.json();
         setSaleData(data);
@@ -228,7 +237,7 @@ export default function PublicSaleView() {
       }
     };
     fetchPublicSale();
-  }, []);
+  }, [username]);
 
   const allCards = saleData.cards || [];
   const owner = saleData.owner || {
@@ -875,6 +884,23 @@ export default function PublicSaleView() {
           <div className="py-20 flex flex-col items-center justify-center gap-3">
             <div className="w-10 h-10 rounded-full border-4 border-[#B45309]/20 border-t-[#B45309] animate-spin" />
             <p className="text-sm text-ink-secondary font-medium">Cargando escaparate...</p>
+          </div>
+        ) : notFoundError ? (
+          <div className="py-16 px-4 flex flex-col items-center justify-center text-center gap-3 bg-surface border border-line rounded-2xl">
+            <ShoppingBag className="w-10 h-10 text-ink-muted" />
+            <h2 className="text-lg font-bold text-ink-primary">Escaparate no encontrado</h2>
+            <p className="text-sm text-ink-secondary max-w-md">
+              El perfil público que buscas no existe o su propietario lo ha ocultado.
+            </p>
+            {onExitPublicMode && (
+              <button
+                type="button"
+                onClick={onExitPublicMode}
+                className="mt-2 px-4 py-2 rounded-lg text-xs font-semibold bg-[#B45309] hover:bg-[#92400E] text-white cursor-pointer"
+              >
+                Volver a la bóveda
+              </button>
+            )}
           </div>
         ) : (
           <>

@@ -6,11 +6,17 @@ if (!process.env.DATABASE_URL) {
   console.warn('⚠️ [RiftBard] DATABASE_URL no está configurada en .env. Configura tus credenciales de Supabase o PostgreSQL.');
 }
 
+const isLocalDb =
+  !process.env.DATABASE_URL ||
+  /localhost|127\.0\.0\.1|sslmode=disable/i.test(process.env.DATABASE_URL);
+
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: {
-    rejectUnauthorized: false // Permite conexiones seguras SSL con Supabase
-  }
+  ssl: isLocalDb
+    ? false
+    : {
+        rejectUnauthorized: false // Permite conexiones seguras SSL con Supabase
+      }
 });
 
 pool.on('error', (err) => {

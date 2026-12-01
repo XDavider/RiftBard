@@ -1,0 +1,852 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  Users, Search, Sparkles, Tag, BookmarkCheck, Copy, Check, Plus,
+  KeyRound, ExternalLink, MapPin, UserCheck, LogOut, Save, RefreshCw, ArrowRightLeft
+} from 'lucide-react';
+
+export default function CommunityMarketView({ apiUrl, allCards = [], userRole, currentUsername }) {
+  const isGuest = userRole === 'guest';
+
+  const [subTab, setSubTab] = useState('tracker'); // 'tracker' | 'matches' | 'members'
+  const [communities, setCommunities] = useState([]);
+  const [selectedCommunityId, setSelectedCommunityId] = useState('');
+  const [loadingCommunities, setLoadingCommunities] = useState(false);
+
+  // Join / Create community modals
+  const [showJoinBox, setShowJoinBox] = useState(false);
+  const [joinCode, setJoinCode] = useState('');
+  const [showCreateBox, setShowCreateBox] = useState(false);
+  const [newCommName, setNewCommName] = useState('');
+  const [newCommCity, setNewCommCity] = useState('');
+  const [newCommDesc, setNewCommDesc] = useState('');
+  const [commActionMsg, setCommActionMsg] = useState('');
+  const [commActionErr, setCommActionErr] = useState('');
+  const [copiedCodeId, setCopiedCodeId] = useState(null);
+
+  // Card tracker state
+  const [cardSearch, setCardSearch] = useState('');
+  const [selectedCard, setSelectedCard] = useState(null);
+  const [cardMarket, setCardMarket] = useState(null);
+  const [loadingCardMarket, setLoadingCardMarket] = useState(false);
+
+  // Matches state
+  const [matches, setMatches] = useState({ toBuy: [], toSell: [] });
+  const [loadingMatches, setLoadingMatches] = useState(false);
+
+  // Members & Profile state
+  const [members, setMembers] = useState([]);
+  const [loadingMembers, setLoadingMembers] = useState(false);
+  const [profile, setProfile] = useState({
+    displayName: '',
+    discordHandle: '',
+    contactNotes: '',
+    isPublic: true
+  });
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileSavedMsg, setProfileSavedMsg] = useState('');
+  const [copiedDiscord, setCopiedDiscord] = useState('');
+
+  const authHeaders = () => {
+    const token = localStorage.getItem('riftbard_vault_token') || sessionStorage.getItem('riftbard_vault_token');
+    return token ? { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } : { 'Content-Type': 'application/json' };
+  };
+
+  const fetchCommunities = async () => {
+    if (isGuest) return;
+    setLoadingCommunities(true);
+    try {
+      const res = await fetch(`${apiUrl}/communities`, { headers: authHeaders() });
+      if (res.ok) {
+        const data = await res.json();
+        setCommunities(Array.isArray(data) ? data : []);
+      }
+    } catch (err) {
+      console.error('Error fetching communities:', err);
+    } finally {
+      setLoadingCommunities(false);
+    }
+  };
+
+  const fetchMatches = async (commId = selectedCommunityId) => {
+    if (isGuest) return;
+    setLoadingMatches(true);
+    try {
+      const q = commId ? `?communityId=${encodeURIComponent(commId)}` : '';
+      const res = await fetch(`${apiUrl}/market/matches${q}`, { headers: authHeaders() });
+      if (res.ok) {
+        const data = await res.json();
+        setMatches({ toBuy: data.toBuy || [], toSell: data.toSell || [] });
+      }
+    } catch (err) {
+      console.error('Error fetching matches:', err);
+    } finally {
+      setLoadingMatches(false);
+    }
+  };
+
+  const fetchMembers = async (commId = selectedCommunityId) => {
+    if (isGuest) return;
+    setLoadingMembers(true);
+    try {
+      const q = commId ? `?communityId=${encodeURIComponent(commId)}` : '';
+      const res = await fetch(`${apiUrl}/market/members${q}`, { headers: authHeaders() });
+      if (res.ok) {
+        const data = await res.json();
+        setMembers(Array.isArray(data) ? data : []);
+      }
+    } catch (err) {
+      console.error('Error fetching members:', err);
+    } finally {
+      setLoadingMembers(false);
+    }
+  };
+
+  const fetchProfile = async () => {
+    if (isGuest) return;
+    try {
+      const res = await fetch(`${apiUrl}/me`, { headers: authHeaders() });
+      if (res.ok) {
+        const data = await res.json();
+        setProfile({
+          displayName: data.displayName || '',
+          discordHandle: data.discordHandle || '',
+          contactNotes: data.contactNotes || '',
+          isPublic: data.isPublic !== false
+        });
+      }
+    } catch (err) {
+      console.error('Error fetching profile:', err);
+    }
+  };
+
+  useEffect(() => {
+    if (!isGuest) {
+      fetchCommunities();
+      fetchProfile();
+    }
+  }, [isGuest]);
+
+  useEffect(() => {
+    if (isGuest) return;
+    if (subTab === 'matches') fetchMatches(selectedCommunityId);
+    if (subTab === 'members') fetchMembers(selectedCommunityId);
+    if (subTab === 'tracker' && selectedCard) {
+      loadCardMarket(selectedCard, selectedCommunityId);
+    }
+  }, [subTab, selectedCommunityId]);
+
+  const loadCardMarket = async (card, commId = selectedCommunityId) => {
+    if (!card || isGuest) return;
+    setSelectedCard(card);
+    setLoadingCardMarket(true);
+    try {
+      const q = commId ? `?communityId=${encodeURIComponent(commId)}` : '';
+      const res = await fetch(`${apiUrl}/market/card/${encodeURIComponent(card.id)}${q}`, { headers: authHeaders() });
+      if (res.ok) {
+        setCardMarket(await res.json());
+      }
+    } catch (err) {
+      console.error('Error loading card market:', err);
+    } finally {
+      setLoadingCardMarket(false);
+    }
+  };
+
+  const filteredCards = useMemo(() => {
+    const q = cardSearch.trim().toLowerCase();
+    if (!q) return allCards.slice(0, 24);
+    return allCards
+      .filter(c =>
+        (c.name || '').toLowerCase().includes(q) ||
+        (c.card_code || '').toLowerCase().includes(q)
+      )
+      .slice(0, 30);
+  }, [allCards, cardSearch]);
+
+  const handleJoinCommunity = async (e) => {
+    e.preventDefault();
+    setCommActionErr('');
+    setCommActionMsg('');
+    try {
+      const res = await fetch(`${apiUrl}/communities/join`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ invite_code: joinCode.trim() })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setCommActionErr(data.error || 'No se pudo unir a la comunidad');
+        return;
+      }
+      setJoinCode('');
+      setShowJoinBox(false);
+      setCommActionMsg(`Te has unido a "${data.community.name}"`);
+      await fetchCommunities();
+    } catch {
+      setCommActionErr('Error de conexión');
+    }
+  };
+
+  const handleCreateCommunity = async (e) => {
+    e.preventDefault();
+    setCommActionErr('');
+    setCommActionMsg('');
+    try {
+      const res = await fetch(`${apiUrl}/communities`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          name: newCommName.trim(),
+          city: newCommCity.trim(),
+          description: newCommDesc.trim()
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setCommActionErr(data.error || 'No se pudo crear la comunidad');
+        return;
+      }
+      setNewCommName('');
+      setNewCommCity('');
+      setNewCommDesc('');
+      setShowCreateBox(false);
+      setCommActionMsg(`Comunidad "${data.name}" creada. Código: ${data.invite_code}`);
+      await fetchCommunities();
+    } catch {
+      setCommActionErr('Error de conexión');
+    }
+  };
+
+  const handleLeaveCommunity = async (id, name) => {
+    if (!window.confirm(`¿Salir de "${name}"? Dejarás de ver el mercado de esta comunidad.`)) return;
+    try {
+      const res = await fetch(`${apiUrl}/communities/${id}/leave`, {
+        method: 'DELETE',
+        headers: authHeaders()
+      });
+      if (res.ok) {
+        if (selectedCommunityId === id) setSelectedCommunityId('');
+        await fetchCommunities();
+      }
+    } catch (err) {
+      console.error('Error leaving community:', err);
+    }
+  };
+
+  const handleSaveProfile = async (e) => {
+    e.preventDefault();
+    setSavingProfile(true);
+    setProfileSavedMsg('');
+    try {
+      const res = await fetch(`${apiUrl}/me`, {
+        method: 'PATCH',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          display_name: profile.displayName,
+          discord_handle: profile.discordHandle,
+          contact_notes: profile.contactNotes,
+          is_public: profile.isPublic
+        })
+      });
+      if (res.ok) {
+        setProfileSavedMsg('Perfil actualizado');
+        setTimeout(() => setProfileSavedMsg(''), 2500);
+      }
+    } catch (err) {
+      console.error('Error saving profile:', err);
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const copyText = (text, key) => {
+    if (!text) return;
+    navigator.clipboard.writeText(text);
+    setCopiedDiscord(key);
+    setTimeout(() => setCopiedDiscord(''), 2000);
+  };
+
+  if (isGuest) {
+    return (
+      <div className="flex-1 overflow-y-auto p-6 flex items-center justify-center">
+        <div className="max-w-md w-full bg-surface border border-line rounded-2xl p-6 text-center space-y-3">
+          <Users className="w-10 h-10 text-[#B45309] mx-auto" />
+          <h2 className="text-lg font-bold text-ink-primary">Comunidad y Mercado Local</h2>
+          <p className="text-sm text-ink-secondary">
+            Estás en modo invitado. Inicia sesión o crea una cuenta con el código de invitación de tu grupo para buscar cartas entre amigos y ver tus matches.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex-1 overflow-y-auto p-3 sm:p-6 pb-24 md:pb-8">
+      <div className="max-w-6xl mx-auto space-y-5">
+        {/* Top Community Bar */}
+        <section className="bg-surface border border-line rounded-2xl p-4 sm:p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg sm:text-xl font-bold text-ink-primary flex items-center gap-2">
+                <Users className="w-5 h-5 text-[#B45309]" />
+                <span>Mercado Local entre Comunidades</span>
+              </h2>
+              <p className="text-xs sm:text-sm text-ink-secondary mt-0.5">
+                Solo ves ventas y wishlists de amigos que comparten al menos una comunidad contigo.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => { setShowJoinBox(!showJoinBox); setShowCreateBox(false); setCommActionErr(''); }}
+                className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-line bg-subtle hover:bg-line text-ink-primary flex items-center gap-1.5 cursor-pointer"
+              >
+                <KeyRound size={13} className="text-[#B45309]" />
+                <span>Unirse con código</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => { setShowCreateBox(!showCreateBox); setShowJoinBox(false); setCommActionErr(''); }}
+                className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#B45309] hover:bg-[#92400E] text-white flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus size={13} />
+                <span>Nueva comunidad</span>
+              </button>
+            </div>
+          </div>
+
+          {commActionMsg && (
+            <div className="px-3 py-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs font-medium">
+              {commActionMsg}
+            </div>
+          )}
+          {commActionErr && (
+            <div className="px-3 py-2 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-xs font-medium">
+              {commActionErr}
+            </div>
+          )}
+
+          {showJoinBox && (
+            <form onSubmit={handleJoinCommunity} className="flex flex-col sm:flex-row gap-2 p-3 rounded-xl bg-subtle border border-line">
+              <input
+                type="text"
+                value={joinCode}
+                onChange={(e) => setJoinCode(e.target.value)}
+                placeholder="Código de invitación (ej. RB-CORUNA-2026)"
+                className="flex-1 px-3 py-2 rounded-lg bg-surface border border-line text-sm text-ink-primary font-mono uppercase outline-none focus:border-[#B45309]"
+                required
+              />
+              <button type="submit" className="px-4 py-2 rounded-lg text-xs font-semibold bg-[#B45309] text-white hover:bg-[#92400E] cursor-pointer">
+                Unirme
+              </button>
+            </form>
+          )}
+
+          {showCreateBox && (
+            <form onSubmit={handleCreateCommunity} className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-3 rounded-xl bg-subtle border border-line">
+              <input
+                type="text"
+                value={newCommName}
+                onChange={(e) => setNewCommName(e.target.value)}
+                placeholder="Nombre (ej. Riftbound Vilagarcía)"
+                className="px-3 py-2 rounded-lg bg-surface border border-line text-sm text-ink-primary outline-none focus:border-[#B45309]"
+                required
+              />
+              <input
+                type="text"
+                value={newCommCity}
+                onChange={(e) => setNewCommCity(e.target.value)}
+                placeholder="Ciudad (opcional)"
+                className="px-3 py-2 rounded-lg bg-surface border border-line text-sm text-ink-primary outline-none focus:border-[#B45309]"
+              />
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={newCommDesc}
+                  onChange={(e) => setNewCommDesc(e.target.value)}
+                  placeholder="Descripción breve"
+                  className="flex-1 px-3 py-2 rounded-lg bg-surface border border-line text-sm text-ink-primary outline-none focus:border-[#B45309]"
+                />
+                <button type="submit" className="px-4 py-2 rounded-lg text-xs font-semibold bg-[#B45309] text-white hover:bg-[#92400E] cursor-pointer shrink-0">
+                  Crear
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* Community Filter Pills */}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSelectedCommunityId('')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                selectedCommunityId === ''
+                  ? 'bg-[#B45309] text-white'
+                  : 'bg-subtle border border-line text-ink-secondary hover:text-ink-primary'
+              }`}
+            >
+              Todas ({communities.length})
+            </button>
+            {loadingCommunities ? (
+              <span className="text-xs text-ink-muted">Cargando comunidades...</span>
+            ) : (
+              communities.map((comm) => (
+                <div
+                  key={comm.id}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                    selectedCommunityId === comm.id
+                      ? 'bg-[#FFFBEB] dark:bg-amber-950/50 border-[#B45309] text-[#92400E] dark:text-amber-300'
+                      : 'bg-subtle border-line text-ink-secondary'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCommunityId(comm.id)}
+                    className="cursor-pointer flex items-center gap-1"
+                  >
+                    {comm.city && <MapPin size={11} />}
+                    <span>{comm.name}</span>
+                    <span className="opacity-70">({comm.member_count})</span>
+                  </button>
+                  <button
+                    type="button"
+                    title={`Copiar código: ${comm.invite_code}`}
+                    onClick={() => {
+                      navigator.clipboard.writeText(comm.invite_code);
+                      setCopiedCodeId(comm.id);
+                      setTimeout(() => setCopiedCodeId(null), 1800);
+                    }}
+                    className="p-0.5 rounded hover:bg-surface/80 cursor-pointer text-ink-muted hover:text-ink-primary"
+                  >
+                    {copiedCodeId === comm.id ? <Check size={11} className="text-emerald-600" /> : <Copy size={11} />}
+                  </button>
+                  {comm.my_role !== 'owner' && (
+                    <button
+                      type="button"
+                      title="Salir de la comunidad"
+                      onClick={() => handleLeaveCommunity(comm.id, comm.name)}
+                      className="p-0.5 rounded hover:bg-red-50 text-ink-muted hover:text-red-600 cursor-pointer"
+                    >
+                      <LogOut size={11} />
+                    </button>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        </section>
+
+        {/* Sub-Navigation Tabs */}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSubTab('tracker')}
+            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 cursor-pointer transition-colors ${
+              subTab === 'tracker'
+                ? 'bg-[#B45309] text-white'
+                : 'bg-surface border border-line text-ink-secondary hover:text-ink-primary'
+            }`}
+          >
+            <Search size={15} />
+            <span>Rastreador de Cartas</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('matches')}
+            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 cursor-pointer transition-colors ${
+              subTab === 'matches'
+                ? 'bg-[#B45309] text-white'
+                : 'bg-surface border border-line text-ink-secondary hover:text-ink-primary'
+            }`}
+          >
+            <ArrowRightLeft size={15} />
+            <span>Matches Automáticos</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('members')}
+            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 cursor-pointer transition-colors ${
+              subTab === 'members'
+                ? 'bg-[#B45309] text-white'
+                : 'bg-surface border border-line text-ink-secondary hover:text-ink-primary'
+            }`}
+          >
+            <UserCheck size={15} />
+            <span>Miembros y Mi Perfil</span>
+          </button>
+        </div>
+
+        {/* TAB 1: CARD TRACKER */}
+        {subTab === 'tracker' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            {/* Left: Card Picker */}
+            <div className="lg:col-span-5 bg-surface border border-line rounded-2xl p-4 space-y-3">
+              <div className="relative">
+                <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted" />
+                <input
+                  type="text"
+                  value={cardSearch}
+                  onChange={(e) => setCardSearch(e.target.value)}
+                  placeholder="Busca una carta por nombre o código..."
+                  className="w-full pl-9 pr-3 py-2 rounded-xl bg-subtle border border-line text-sm text-ink-primary outline-none focus:border-[#B45309]"
+                />
+              </div>
+              <div className="max-h-[460px] overflow-y-auto divide-y divide-line">
+                {filteredCards.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => loadCardMarket(c)}
+                    className={`w-full py-2 px-2.5 flex items-center gap-3 text-left rounded-lg transition-colors cursor-pointer ${
+                      selectedCard?.id === c.id ? 'bg-[#FFFBEB] dark:bg-amber-950/40' : 'hover:bg-subtle'
+                    }`}
+                  >
+                    {c.image_url && (
+                      <img src={c.image_url} alt={c.name} className="w-9 h-12 object-cover rounded border border-line shrink-0" />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-semibold text-ink-primary truncate">{c.name}</div>
+                      <div className="text-[11px] text-ink-muted truncate">
+                        {c.rarity || 'Common'} · {c.set_name || c.card_code}
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Right: Market Results for Selected Card */}
+            <div className="lg:col-span-7 bg-surface border border-line rounded-2xl p-4 sm:p-5">
+              {!selectedCard ? (
+                <div className="h-full min-h-[260px] flex flex-col items-center justify-center text-center text-ink-muted gap-2">
+                  <Sparkles className="w-8 h-8 text-[#B45309]/60" />
+                  <p className="text-sm">Selecciona una carta a la izquierda para ver quién la vende o la busca en tus comunidades.</p>
+                </div>
+              ) : loadingCardMarket ? (
+                <div className="h-full min-h-[260px] flex items-center justify-center">
+                  <div className="w-8 h-8 rounded-full border-4 border-[#B45309]/20 border-t-[#B45309] animate-spin" />
+                </div>
+              ) : cardMarket ? (
+                <div className="space-y-5">
+                  <div className="flex items-center gap-3 pb-3 border-b border-line">
+                    {cardMarket.card.image_url && (
+                      <img src={cardMarket.card.image_url} alt={cardMarket.card.name} className="w-12 h-16 object-cover rounded-lg border border-line" />
+                    )}
+                    <div>
+                      <h3 className="text-base font-bold text-ink-primary">{cardMarket.card.name}</h3>
+                      <p className="text-xs text-ink-secondary">
+                        {cardMarket.card.rarity} · {cardMarket.card.set_name}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Sellers */}
+                  <div className="space-y-2">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+                      <Tag size={13} /> A la venta ({cardMarket.sellers.length})
+                    </h4>
+                    {cardMarket.sellers.length === 0 ? (
+                      <p className="text-xs text-ink-muted">Nadie en tus comunidades la tiene marcada a la venta ahora mismo.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {cardMarket.sellers.map((s) => (
+                          <div key={s.userId} className="p-3 rounded-xl bg-subtle border border-line flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <div className="text-sm font-semibold text-ink-primary">
+                                {s.displayName} <span className="text-xs text-ink-muted font-normal">@{s.username}</span>
+                              </div>
+                              <div className="text-xs text-ink-secondary">
+                                {s.saleTotal} ud(s) ({s.saleNormal > 0 ? `${s.saleNormal} N` : ''}{s.saleNormal > 0 && s.saleFoil > 0 ? ' · ' : ''}{s.saleFoil > 0 ? `${s.saleFoil} Foil` : ''})
+                                {' · '}{s.sharedCommunities.join(', ')}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              {s.discordHandle && (
+                                <button
+                                  type="button"
+                                  onClick={() => copyText(s.discordHandle, `sell-${s.userId}`)}
+                                  className="px-2.5 py-1 rounded-lg bg-surface border border-line text-xs font-medium text-ink-primary flex items-center gap-1 cursor-pointer"
+                                >
+                                  {copiedDiscord === `sell-${s.userId}` ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
+                                  <span>{s.discordHandle}</span>
+                                </button>
+                              )}
+                              <a
+                                href={`/u/${encodeURIComponent(s.username)}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="px-2.5 py-1 rounded-lg bg-[#B45309] text-white text-xs font-semibold flex items-center gap-1"
+                              >
+                                <span>Escaparate</span>
+                                <ExternalLink size={11} />
+                              </a>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Buyers */}
+                  <div className="space-y-2">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400 flex items-center gap-1.5">
+                      <BookmarkCheck size={13} /> La buscan ({cardMarket.buyers.length})
+                    </h4>
+                    {cardMarket.buyers.length === 0 ? (
+                      <p className="text-xs text-ink-muted">Nadie en tus comunidades la tiene en su wishlist.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {cardMarket.buyers.map((b) => (
+                          <div key={b.userId} className="p-3 rounded-xl bg-subtle border border-line flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <div className="text-sm font-semibold text-ink-primary">
+                                {b.displayName} <span className="text-xs text-ink-muted font-normal">@{b.username}</span>
+                              </div>
+                              <div className="text-xs text-ink-secondary">
+                                Busca {b.quantity} ud(s){b.notes ? ` · "${b.notes}"` : ''} · {b.sharedCommunities.join(', ')}
+                              </div>
+                            </div>
+                            {b.discordHandle && (
+                              <button
+                                type="button"
+                                onClick={() => copyText(b.discordHandle, `buy-${b.userId}`)}
+                                className="px-2.5 py-1 rounded-lg bg-surface border border-line text-xs font-medium text-ink-primary flex items-center gap-1 cursor-pointer"
+                              >
+                                {copiedDiscord === `buy-${b.userId}` ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
+                                <span>{b.discordHandle}</span>
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: AUTOMATIC MATCHES */}
+        {subTab === 'matches' && (
+          <div className="space-y-4">
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => fetchMatches(selectedCommunityId)}
+                disabled={loadingMatches}
+                className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-line bg-surface hover:bg-subtle text-ink-primary flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw size={13} className={loadingMatches ? 'animate-spin' : ''} />
+                <span>Actualizar matches</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {/* To Buy */}
+              <div className="bg-surface border border-line rounded-2xl p-4 sm:p-5 space-y-3">
+                <h3 className="text-sm font-bold text-ink-primary flex items-center gap-2">
+                  <BookmarkCheck size={16} className="text-blue-600" />
+                  <span>En tu Wishlist y amigos la venden ({matches.toBuy.length})</span>
+                </h3>
+                {loadingMatches ? (
+                  <p className="text-xs text-ink-muted">Buscando coincidencias...</p>
+                ) : matches.toBuy.length === 0 ? (
+                  <p className="text-xs text-ink-muted">Sin coincidencias de compra ahora mismo.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {matches.toBuy.map((m, idx) => (
+                      <div key={`${m.card.id}-${m.seller.userId}-${idx}`} className="p-3 rounded-xl bg-subtle border border-line flex items-center gap-3">
+                        {m.card.image_url && (
+                          <img src={m.card.image_url} alt={m.card.name} className="w-10 h-14 object-cover rounded border border-line shrink-0" />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-semibold text-ink-primary truncate">{m.card.name}</div>
+                          <div className="text-xs text-ink-secondary">
+                            Buscas {m.wantedQty} · <b>{m.seller.displayName}</b> vende {m.seller.saleTotal}
+                          </div>
+                        </div>
+                        <a
+                          href={`/u/${encodeURIComponent(m.seller.username)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-2.5 py-1.5 rounded-lg bg-[#B45309] text-white text-xs font-semibold shrink-0"
+                        >
+                          Ver
+                        </a>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* To Sell */}
+              <div className="bg-surface border border-line rounded-2xl p-4 sm:p-5 space-y-3">
+                <h3 className="text-sm font-bold text-ink-primary flex items-center gap-2">
+                  <Tag size={16} className="text-emerald-600" />
+                  <span>Tú la vendes y amigos la buscan ({matches.toSell.length})</span>
+                </h3>
+                {loadingMatches ? (
+                  <p className="text-xs text-ink-muted">Buscando coincidencias...</p>
+                ) : matches.toSell.length === 0 ? (
+                  <p className="text-xs text-ink-muted">Sin coincidencias de venta ahora mismo.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {matches.toSell.map((m, idx) => (
+                      <div key={`${m.card.id}-${m.buyer.userId}-${idx}`} className="p-3 rounded-xl bg-subtle border border-line flex items-center gap-3">
+                        {m.card.image_url && (
+                          <img src={m.card.image_url} alt={m.card.name} className="w-10 h-14 object-cover rounded border border-line shrink-0" />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-semibold text-ink-primary truncate">{m.card.name}</div>
+                          <div className="text-xs text-ink-secondary">
+                            Vendes {m.mySaleTotal} · <b>{m.buyer.displayName}</b> busca {m.buyer.wantedQty}
+                          </div>
+                        </div>
+                        {m.buyer.discordHandle && (
+                          <button
+                            type="button"
+                            onClick={() => copyText(m.buyer.discordHandle, `ms-${idx}`)}
+                            className="px-2.5 py-1.5 rounded-lg bg-surface border border-line text-xs font-semibold text-ink-primary flex items-center gap-1 cursor-pointer shrink-0"
+                          >
+                            {copiedDiscord === `ms-${idx}` ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
+                            <span>{m.buyer.discordHandle}</span>
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: MEMBERS & MY PROFILE */}
+        {subTab === 'members' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            {/* Members Directory */}
+            <div className="lg:col-span-7 bg-surface border border-line rounded-2xl p-4 sm:p-5 space-y-3">
+              <h3 className="text-sm font-bold text-ink-primary">Miembros de tus comunidades ({members.length})</h3>
+              {loadingMembers ? (
+                <p className="text-xs text-ink-muted">Cargando miembros...</p>
+              ) : members.length === 0 ? (
+                <p className="text-xs text-ink-muted">Todavía no hay otros miembros en tus comunidades. ¡Comparte el código de invitación!</p>
+              ) : (
+                <div className="space-y-2">
+                  {members.map((m) => (
+                    <div key={m.id} className="p-3 rounded-xl bg-subtle border border-line flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-sm font-semibold text-ink-primary">
+                          {m.displayName} <span className="text-xs text-ink-muted font-normal">@{m.username}</span>
+                        </div>
+                        <div className="text-xs text-ink-secondary">
+                          {m.sharedCommunities.join(', ')} · {m.manualSaleCount} especiales en venta · {m.wishlistCount} en wishlist
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {m.discordHandle && (
+                          <button
+                            type="button"
+                            onClick={() => copyText(m.discordHandle, `mem-${m.id}`)}
+                            className="px-2.5 py-1 rounded-lg bg-surface border border-line text-xs font-medium text-ink-primary flex items-center gap-1 cursor-pointer"
+                          >
+                            {copiedDiscord === `mem-${m.id}` ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
+                            <span>{m.discordHandle}</span>
+                          </button>
+                        )}
+                        {m.isPublic && (
+                          <a
+                            href={`/u/${encodeURIComponent(m.username)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-2.5 py-1 rounded-lg bg-[#B45309] text-white text-xs font-semibold flex items-center gap-1"
+                          >
+                            <span>Escaparate</span>
+                            <ExternalLink size={11} />
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* My Market Profile */}
+            <form onSubmit={handleSaveProfile} className="lg:col-span-5 bg-surface border border-line rounded-2xl p-4 sm:p-5 space-y-3 h-fit">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-ink-primary">Mi Perfil Público</h3>
+                {currentUsername && (
+                  <a
+                    href={`/u/${encodeURIComponent(currentUsername)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs font-semibold text-[#B45309] hover:underline flex items-center gap-1"
+                  >
+                    <span>/u/{currentUsername}</span>
+                    <ExternalLink size={11} />
+                  </a>
+                )}
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-ink-secondary">Nombre visible</label>
+                <input
+                  type="text"
+                  value={profile.displayName}
+                  onChange={(e) => setProfile({ ...profile, displayName: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg bg-subtle border border-line text-sm text-ink-primary outline-none focus:border-[#B45309]"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-ink-secondary">Discord (para que te contacten)</label>
+                <input
+                  type="text"
+                  value={profile.discordHandle}
+                  onChange={(e) => setProfile({ ...profile, discordHandle: e.target.value })}
+                  placeholder="Ej. xdavider"
+                  className="w-full px-3 py-2 rounded-lg bg-subtle border border-line text-sm text-ink-primary outline-none focus:border-[#B45309]"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-ink-secondary">Notas de entrega / zona</label>
+                <input
+                  type="text"
+                  value={profile.contactNotes}
+                  onChange={(e) => setProfile({ ...profile, contactNotes: e.target.value })}
+                  placeholder="Ej. Entrega en mano en A Coruña"
+                  className="w-full px-3 py-2 rounded-lg bg-subtle border border-line text-sm text-ink-primary outline-none focus:border-[#B45309]"
+                />
+              </div>
+
+              <label className="flex items-center gap-2 text-xs text-ink-secondary cursor-pointer pt-1">
+                <input
+                  type="checkbox"
+                  checked={profile.isPublic}
+                  onChange={(e) => setProfile({ ...profile, isPublic: e.target.checked })}
+                  className="accent-[#B45309] w-4 h-4"
+                />
+                <span>Permitir ver mi escaparate público (/u/{currentUsername || 'usuario'})</span>
+              </label>
+
+              <div className="flex items-center justify-between pt-2">
+                <span className="text-xs font-medium text-emerald-600">{profileSavedMsg}</span>
+                <button
+                  type="submit"
+                  disabled={savingProfile}
+                  className="px-4 py-2 rounded-lg text-xs font-semibold bg-[#B45309] hover:bg-[#92400E] text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Save size={13} />
+                  <span>{savingProfile ? 'Guardando...' : 'Guardar perfil'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
