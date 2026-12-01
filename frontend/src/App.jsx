@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import Card, { isAlwaysFoil, isAutoSurplusRarity, isCommonRune, getPlaysetTarget, isPromoCard } from './components/Card';
 import DeckManager from './components/DeckManager';
 import CardDetailModal from './components/CardDetailModal';
@@ -7,13 +7,14 @@ import PublicSaleView from './components/PublicSaleView';
 import CommunityMarketView from './components/CommunityMarketView';
 import AddCustomItemModal, { PREDEFINED_EXPANSIONS } from './components/AddCustomItemModal';
 import LoopingCarousel from './components/LoopingCarousel';
+import TutorialModal, { TUTORIAL_STORAGE_KEY } from './components/TutorialModal';
 import appLogo from './assets/logo.png';
 import {
   Search, Filter, Layers, Database, X, Plus,
   ChevronDown, RotateCcw, Check, ArrowUpDown, Flame, BookOpen,
   Lock, Compass, Sparkles, Tag, ShoppingBag, Copy,
   Share2, ExternalLink, Bookmark, BookmarkCheck, Shield, Menu, Sun, Moon,
-  Star, Eye, Users
+  Star, Eye, Users, HelpCircle
 } from 'lucide-react';
 
 const API_URL = import.meta.env.VITE_API_URL || (
@@ -261,6 +262,26 @@ function App() {
       return {};
     }
   });
+  const [saleSettings, setSaleSettings] = useState(() => {
+    try {
+      const role = localStorage.getItem('riftbard_user_role') || sessionStorage.getItem('riftbard_user_role');
+      const key = role === 'guest' ? 'riftbard_guest_sale_settings' : 'riftbard_sale_settings';
+      const storage = role === 'guest' ? sessionStorage : localStorage;
+      const saved = storage.getItem(key);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        return {
+          autoSellSurplus: Boolean(parsed.autoSellSurplus),
+          keepFoilPriority: parsed.keepFoilPriority !== false
+        };
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return { autoSellSurplus: false, keepFoilPriority: true };
+  });
+  const autoSellSurplus = saleSettings.autoSellSurplus;
+  const keepFoilPriority = saleSettings.keepFoilPriority;
 
   const collectionRef = useRef(collection);
   collectionRef.current = collection;
@@ -279,6 +300,14 @@ function App() {
   const [showCardFilters, setShowCardFilters] = useState(false);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [showAddCustomModal, setShowAddCustomModal] = useState(false);
+  const [showTutorial, setShowTutorial] = useState(false);
+
+  const handleTutorialNavigate = useCallback(({ mainTab: nextTab, viewMode: nextView }) => {
+    setShowCardFilters(false);
+    setShowMobileMenu(false);
+    if (nextTab) setMainTab(nextTab);
+    if (nextView) setViewMode(nextView);
+  }, []);
   const [theme, setTheme] = useState(() => {
     try {
       const saved = localStorage.getItem('riftbard_theme');
@@ -437,8 +466,16 @@ function App() {
     const totalOwned = normalCount + foilCount;
     if (totalOwned === 0) return null;
 
-    const isAuto = isAutoSurplusRarity(card);
+    const isAuto = autoSellSurplus && isAutoSurplusRarity(card);
     const targetKeep = getPlaysetTarget(card); // 1 for Battlefields, 3 for other cards
+    const splitSaleCopies = (qty) => {
+      if (keepFoilPriority) {
+        const saleNormal = Math.min(normalCount, qty);
+        return { saleNormal, saleFoil: qty - saleNormal };
+      }
+      const saleFoil = Math.min(foilCount, qty);
+      return { saleNormal: qty - saleFoil, saleFoil };
+    };
 
     if (isAuto) {
       if (totalOwned <= targetKeep) {
@@ -461,8 +498,7 @@ function App() {
       }
 
       const surplus = totalOwned - targetKeep;
-      const saleNormal = Math.min(normalCount, surplus);
-      const saleFoil = surplus - saleNormal;
+      const { saleNormal, saleFoil } = splitSaleCopies(surplus);
       const keepNormal = normalCount - saleNormal;
       const keepFoil = foilCount - saleFoil;
 
@@ -491,8 +527,7 @@ function App() {
       configuredSaleTotal = Math.max(1, Math.min(totalOwned, configuredSaleTotal));
 
       const effectiveSaleQty = onSale ? configuredSaleTotal : 0;
-      const saleNormal = Math.min(normalCount, effectiveSaleQty);
-      const saleFoil = effectiveSaleQty - saleNormal;
+      const { saleNormal, saleFoil } = splitSaleCopies(effectiveSaleQty);
       const keepNormal = normalCount - saleNormal;
       const keepFoil = foilCount - saleFoil;
 
@@ -570,7 +605,7 @@ function App() {
       totalEligibleCount,
       featuredCardsCount
     };
-  }, [allCards, collection, manualSales]);
+  }, [allCards, collection, manualSales, autoSellSurplus, keepFoilPriority]);
 
   const displayedCards = useMemo(() => {
     if (viewMode === 'collection') {
@@ -608,7 +643,7 @@ function App() {
       });
     }
     return cards;
-  }, [cards, viewMode, collection, manualSales, saleSubFilter, wishlist]);
+  }, [cards, viewMode, collection, manualSales, saleSubFilter, wishlist, autoSellSurplus, keepFoilPriority]);
 
   const wishlistCount = useMemo(() => {
     return Object.keys(wishlist).filter(id => {
@@ -984,6 +1019,19 @@ function App() {
         wishMap[item.id] = parseInt(item.quantity, 10) || 1;
       });
       setWishlist(wishMap);
+
+      if (data.saleSettings) {
+        const nextSettings = {
+          autoSellSurplus: Boolean(data.saleSettings.autoSellSurplus),
+          keepFoilPriority: data.saleSettings.keepFoilPriority !== false
+        };
+        setSaleSettings(nextSettings);
+        try {
+          localStorage.setItem('riftbard_sale_settings', JSON.stringify(nextSettings));
+        } catch {
+          // ignore storage errors
+        }
+      }
     } catch (err) {
       console.error('Error fetching bootstrap data:', err);
     } finally {
@@ -1022,6 +1070,46 @@ function App() {
       });
     } catch (err) {
       console.warn("Failed to sync wishlist to backend:", err);
+    }
+  };
+
+  const handleToggleSaleSetting = async (settingKey) => {
+    const nextSettings = {
+      ...saleSettings,
+      [settingKey]: !saleSettings[settingKey]
+    };
+    setSaleSettings(nextSettings);
+
+    if (userRole === 'guest') {
+      try {
+        sessionStorage.setItem('riftbard_guest_sale_settings', JSON.stringify(nextSettings));
+      } catch {
+        // ignore storage errors
+      }
+      return;
+    }
+
+    try {
+      localStorage.setItem('riftbard_sale_settings', JSON.stringify(nextSettings));
+    } catch {
+      // ignore storage errors
+    }
+
+    try {
+      const token = localStorage.getItem('riftbard_vault_token') || sessionStorage.getItem('riftbard_vault_token');
+      const headers = { 'Content-Type': 'application/json' };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+
+      await fetch(`${API_URL}/me`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({
+          auto_sell_surplus: nextSettings.autoSellSurplus,
+          keep_foil_priority: nextSettings.keepFoilPriority
+        })
+      });
+    } catch (err) {
+      console.warn('Failed to sync sale settings to backend:', err);
     }
   };
 
@@ -1074,6 +1162,20 @@ function App() {
       fetchBootstrap();
     }
   }, [isAuthenticated, userRole, isPublicSaleMode]);
+
+  // Auto-open interactive tutorial for first-time users
+  useEffect(() => {
+    if (!isAuthenticated || isPublicSaleMode) return;
+    try {
+      const completed = localStorage.getItem(TUTORIAL_STORAGE_KEY);
+      if (!completed) {
+        const timer = setTimeout(() => setShowTutorial(true), 350);
+        return () => clearTimeout(timer);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [isAuthenticated, isPublicSaleMode]);
 
   const handleUpdateCollection = (cardId, normalCount, foilCount) => {
     const updated = {
@@ -1438,6 +1540,7 @@ function App() {
                   </button>
                   <button
                     type="button"
+                    data-tutorial="tab-decks"
                     onClick={() => { setMainTab('decks'); setShowCardFilters(false); }}
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${mainTab === 'decks'
                         ? 'bg-[#B45309] text-white'
@@ -1448,6 +1551,7 @@ function App() {
                   </button>
                   <button
                     type="button"
+                    data-tutorial="tab-community"
                     onClick={() => { setMainTab('community'); setShowCardFilters(false); }}
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${mainTab === 'community'
                         ? 'bg-[#B45309] text-white'
@@ -1481,6 +1585,17 @@ function App() {
                     ({uniqueCardsOwned}/{allCards.length})
                   </span>
                 </div>
+
+                {/* Tutorial Button */}
+                <button
+                  type="button"
+                  onClick={() => setShowTutorial(true)}
+                  className="h-8 w-8 sm:h-9 sm:w-9 flex items-center justify-center rounded-lg border border-line bg-surface hover:bg-subtle text-ink-secondary hover:text-[#B45309] transition-colors cursor-pointer shrink-0"
+                  title="Ver guía / tutorial de RiftBard"
+                  aria-label="Abrir tutorial"
+                >
+                  <HelpCircle size={15} />
+                </button>
 
                 {/* Theme Toggle Button */}
                 <button
@@ -1534,7 +1649,7 @@ function App() {
             <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2 min-w-0 w-full">
 
               {/* Search input (Always visible outside the panel!) */}
-              <div className="flex items-center gap-2 flex-1 min-w-0">
+              <div data-tutorial="search-filters" className="flex items-center gap-2 flex-1 min-w-0">
                 <div className="relative flex-1 max-w-full sm:max-w-md">
                   <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-muted pointer-events-none" />
                   <input
@@ -1604,6 +1719,7 @@ function App() {
                 </button>
                 <button
                   type="button"
+                  data-tutorial="view-sale"
                   onClick={() => setViewMode('sale')}
                   className={`flex-1 sm:flex-initial px-2.5 sm:px-3 min-h-[38px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap text-center flex items-center justify-center gap-1.5 cursor-pointer shrink-0 ${viewMode === 'sale'
                       ? 'bg-[#15803D] text-white'
@@ -1615,6 +1731,7 @@ function App() {
                 </button>
                 <button
                   type="button"
+                  data-tutorial="view-wishlist"
                   onClick={() => setViewMode('wishlist')}
                   className={`flex-1 sm:flex-initial px-2.5 sm:px-3 min-h-[38px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap text-center flex items-center justify-center gap-1.5 cursor-pointer shrink-0 ${viewMode === 'wishlist'
                       ? 'bg-[#1D4ED8] text-white'
@@ -1877,11 +1994,13 @@ function App() {
                       <h2 className="text-sm sm:text-lg font-extrabold text-ink-primary font-display flex flex-wrap items-center gap-1.5">
                         <span>Zona de Venta & Cambios</span>
                         <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-green-50 dark:bg-green-950/50 text-[#15803D] dark:text-green-300 border border-green-200 dark:border-green-800">
-                          Base: 3x
+                          {autoSellSurplus ? 'Auto >3x activo' : 'Control manual'}
                         </span>
                       </h2>
                       <p className="text-[11px] sm:text-xs text-ink-secondary mt-0.5 leading-snug">
-                        Common/Uncommon venden excedente (&gt;3x). Raras y Promos son manuales.
+                        {autoSellSurplus
+                          ? 'Common/Uncommon venden excedente (>3x). Raras y Promos son manuales.'
+                          : 'Elige manualmente qué cartas y cuántas copias vender (ideal si guardas varios playsets).'}
                       </p>
                     </div>
                   </div>
@@ -1973,6 +2092,69 @@ function App() {
                       <span className="text-[11px] text-ink-secondary">de {saleStats.totalSpecialCardsOwned}</span>
                     </div>
                   </div>
+                </div>
+
+                {/* Sale Rules Switches */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-line">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={autoSellSurplus}
+                    onClick={() => handleToggleSaleSetting('autoSellSurplus')}
+                    className="flex items-center justify-between gap-3 p-2.5 rounded-[10px] bg-app hover:bg-subtle border border-line text-left transition-colors cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-ink-primary">
+                        Auto-vender Common/Uncommon (&gt;3x)
+                      </div>
+                      <div className="text-[11px] text-ink-secondary leading-snug mt-0.5">
+                        {autoSellSurplus
+                          ? 'Activo: vende automáticamente copias por encima de 3x.'
+                          : 'Desactivado: tú eliges cuántas vender (ej. guardar 2 playsets).'}
+                      </div>
+                    </div>
+                    <span
+                      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                        autoSellSurplus ? 'bg-[#15803D]' : 'bg-line-strong'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                          autoSellSurplus ? 'translate-x-[18px]' : 'translate-x-[3px]'
+                        }`}
+                      />
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={keepFoilPriority}
+                    onClick={() => handleToggleSaleSetting('keepFoilPriority')}
+                    className="flex items-center justify-between gap-3 p-2.5 rounded-[10px] bg-app hover:bg-subtle border border-line text-left transition-colors cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-ink-primary">
+                        Priorizar quedarse con las Foil
+                      </div>
+                      <div className="text-[11px] text-ink-secondary leading-snug mt-0.5">
+                        {keepFoilPriority
+                          ? 'Activo: vende primero las copias no-foil y reserva tus Foil.'
+                          : 'Desactivado: vende primero tus copias Foil.'}
+                      </div>
+                    </div>
+                    <span
+                      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                        keepFoilPriority ? 'bg-[#B45309]' : 'bg-line-strong'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                          keepFoilPriority ? 'translate-x-[18px]' : 'translate-x-[3px]'
+                        }`}
+                      />
+                    </span>
+                  </button>
                 </div>
 
                 {/* Sub-Filters */}
@@ -2307,6 +2489,7 @@ function App() {
                 </button>
                 <button
                   type="button"
+                  data-tutorial="tab-decks"
                   onClick={() => setMainTab('decks')}
                   className="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 text-ink-secondary hover:text-ink-primary hover:bg-surface/60 cursor-pointer"
                 >
@@ -2314,6 +2497,7 @@ function App() {
                 </button>
                 <button
                   type="button"
+                  data-tutorial="tab-community"
                   onClick={() => setMainTab('community')}
                   className="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 bg-[#B45309] text-white cursor-pointer"
                 >
@@ -2328,6 +2512,15 @@ function App() {
                   @{currentUsername}
                 </span>
               )}
+              <button
+                type="button"
+                onClick={() => setShowTutorial(true)}
+                className="w-8 h-8 rounded-lg border border-line bg-surface hover:bg-subtle flex items-center justify-center text-ink-secondary hover:text-[#B45309] transition-colors cursor-pointer"
+                title="Ver guía / tutorial de RiftBard"
+                aria-label="Abrir tutorial"
+              >
+                <HelpCircle size={15} />
+              </button>
               <button
                 type="button"
                 onClick={toggleTheme}
@@ -2381,6 +2574,7 @@ function App() {
                 </button>
                 <button
                   type="button"
+                  data-tutorial="tab-decks"
                   onClick={() => setMainTab('decks')}
                   className="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 bg-[#B45309] text-white cursor-pointer"
                 >
@@ -2388,6 +2582,7 @@ function App() {
                 </button>
                 <button
                   type="button"
+                  data-tutorial="tab-community"
                   onClick={() => setMainTab('community')}
                   className="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 text-ink-secondary hover:text-ink-primary hover:bg-surface/60 cursor-pointer"
                 >
@@ -2413,6 +2608,16 @@ function App() {
               >
                 <span className="text-[#B45309] font-bold tabular-nums">{completionPercentage}%</span>
               </div>
+
+              <button
+                type="button"
+                onClick={() => setShowTutorial(true)}
+                className="min-w-[36px] min-h-[36px] sm:min-w-[38px] sm:min-h-[38px] flex items-center justify-center rounded-lg border border-line bg-surface hover:bg-subtle text-ink-secondary hover:text-[#B45309] transition-colors cursor-pointer"
+                title="Ver guía / tutorial de RiftBard"
+                aria-label="Abrir tutorial"
+              >
+                <HelpCircle size={15} />
+              </button>
 
               <button
                 type="button"
@@ -2480,6 +2685,7 @@ function App() {
         </button>
         <button
           type="button"
+          data-tutorial="tab-decks"
           onClick={() => { setMainTab('decks'); setShowCardFilters(false); setShowMobileMenu(false); }}
           className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-[10px] text-xs font-semibold transition-colors ${mainTab === 'decks' && !showMobileMenu
               ? 'text-[#B45309] bg-[#FFFBEB] dark:bg-amber-950/50'
@@ -2491,6 +2697,7 @@ function App() {
         </button>
         <button
           type="button"
+          data-tutorial="tab-community"
           onClick={() => { setMainTab('community'); setShowCardFilters(false); setShowMobileMenu(false); }}
           className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-[10px] text-xs font-semibold transition-colors ${mainTab === 'community' && !showMobileMenu
               ? 'text-[#B45309] bg-[#FFFBEB] dark:bg-amber-950/50'
@@ -2530,6 +2737,15 @@ function App() {
               <span className="text-sm font-bold text-ink-primary">Opciones de RiftBard</span>
               <span className="text-xs font-semibold text-[#B45309]">{completionPercentage}% completado</span>
             </div>
+
+            <button
+              type="button"
+              onClick={() => { setShowMobileMenu(false); setShowTutorial(true); }}
+              className="w-full min-h-[48px] px-4 rounded-xl bg-app hover:bg-subtle border border-line text-ink-primary text-sm font-semibold flex items-center gap-3"
+            >
+              <HelpCircle size={18} className="text-[#B45309]" />
+              <span>Ver tutorial de la app</span>
+            </button>
 
             <button
               type="button"
@@ -2615,6 +2831,13 @@ function App() {
         wishlistQty={selectedCardForModal ? (typeof wishlist[selectedCardForModal.id] === 'number' ? wishlist[selectedCardForModal.id] : (wishlist[selectedCardForModal.id] ? 1 : 0)) : 0}
         onToggleWishlist={handleToggleWishlist}
         onSetWishlistCount={handleSetWishlistCount}
+      />
+
+      {/* Interactive Onboarding Tutorial */}
+      <TutorialModal
+        isOpen={showTutorial}
+        onClose={() => setShowTutorial(false)}
+        onNavigateStep={handleTutorialNavigate}
       />
     </div>
   );

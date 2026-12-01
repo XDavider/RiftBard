@@ -26,13 +26,29 @@ async function cardsVersion() {
   return r.rows[0].v;
 }
 
+let salePrefsSchemaPromise = null;
+function ensureSalePreferencesColumns() {
+  if (!salePrefsSchemaPromise) {
+    salePrefsSchemaPromise = pool.query(`
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS auto_sell_surplus BOOLEAN NOT NULL DEFAULT false;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS keep_foil_priority BOOLEAN NOT NULL DEFAULT true;
+    `).catch((err) => {
+      salePrefsSchemaPromise = null;
+      console.warn('Could not ensure sale preference columns on users:', err.message);
+    });
+  }
+  return salePrefsSchemaPromise;
+}
+
 async function userDataVersion(userId) {
+  await ensureSalePreferencesColumns();
   const r = await pool.query(`
     SELECT
       (SELECT count(*) FROM cards)::text AS cards,
       (SELECT count(*)::text || ':' || COALESCE(max(updated_at)::text, '') || ':' || COALESCE(sum(normal_count + foil_count), 0)::text FROM user_collection WHERE user_id = $1) AS collection,
       (SELECT count(*)::text || ':' || COALESCE(max(updated_at)::text, '') || ':' || COALESCE(sum(sale_total), 0)::text FROM user_manual_sales WHERE user_id = $1) AS sales,
-      (SELECT count(*)::text || ':' || COALESCE(max(created_at)::text, '') || ':' || COALESCE(sum(quantity), 0)::text FROM user_wishlist WHERE user_id = $1) AS wishlist
+      (SELECT count(*)::text || ':' || COALESCE(max(created_at)::text, '') || ':' || COALESCE(sum(quantity), 0)::text FROM user_wishlist WHERE user_id = $1) AS wishlist,
+      (SELECT COALESCE(auto_sell_surplus::text, 'false') || ':' || COALESCE(keep_foil_priority::text, 'true') FROM users WHERE id = $1) AS prefs
   `, [userId]);
   return JSON.stringify(r.rows[0]);
 }
@@ -491,8 +507,9 @@ app.get('/api/me', async (req, res) => {
     return res.json({ role: 'guest', username: 'Invitado', displayName: 'Invitado' });
   }
   try {
+    await ensureSalePreferencesColumns();
     const r = await pool.query(
-      'SELECT id, username, display_name, role, discord_handle, contact_notes, is_public, created_at FROM users WHERE id = $1',
+      'SELECT id, username, display_name, role, discord_handle, contact_notes, is_public, auto_sell_surplus, keep_foil_priority, created_at FROM users WHERE id = $1',
       [req.user.userId]
     );
     if (r.rows.length === 0) return res.status(404).json({ error: 'Usuario no encontrado' });
@@ -505,6 +522,8 @@ app.get('/api/me', async (req, res) => {
       discordHandle: u.discord_handle || '',
       contactNotes: u.contact_notes || '',
       isPublic: u.is_public,
+      autoSellSurplus: Boolean(u.auto_sell_surplus),
+      keepFoilPriority: u.keep_foil_priority !== false,
       createdAt: u.created_at
     });
   } catch (err) {
@@ -518,22 +537,27 @@ app.patch('/api/me', async (req, res) => {
   if (req.user.role === 'guest') {
     return res.status(403).json({ error: 'Acción no permitida en modo invitado' });
   }
-  const { display_name, discord_handle, contact_notes, is_public } = req.body || {};
+  const { display_name, discord_handle, contact_notes, is_public, auto_sell_surplus, keep_foil_priority } = req.body || {};
   try {
+    await ensureSalePreferencesColumns();
     const r = await pool.query(
       `UPDATE users
        SET display_name = COALESCE($1, display_name),
            discord_handle = COALESCE($2, discord_handle),
            contact_notes = COALESCE($3, contact_notes),
            is_public = COALESCE($4, is_public),
+           auto_sell_surplus = COALESCE($5, auto_sell_surplus),
+           keep_foil_priority = COALESCE($6, keep_foil_priority),
            updated_at = CURRENT_TIMESTAMP
-       WHERE id = $5
-       RETURNING id, username, display_name, role, discord_handle, contact_notes, is_public`,
+       WHERE id = $7
+       RETURNING id, username, display_name, role, discord_handle, contact_notes, is_public, auto_sell_surplus, keep_foil_priority`,
       [
         display_name !== undefined ? String(display_name).trim() : null,
         discord_handle !== undefined ? String(discord_handle).trim() : null,
         contact_notes !== undefined ? String(contact_notes).trim() : null,
         is_public !== undefined ? Boolean(is_public) : null,
+        auto_sell_surplus !== undefined ? Boolean(auto_sell_surplus) : null,
+        keep_foil_priority !== undefined ? Boolean(keep_foil_priority) : null,
         req.user.userId
       ]
     );
@@ -654,8 +678,9 @@ app.get('/api/bootstrap', async (req, res) => {
     }
 
     const userId = req.user.userId;
+    await ensureSalePreferencesColumns();
     const versionFn = () => userDataVersion(userId);
-    const [cards, collection, manualSales, wishlist] = await Promise.all([
+    const [cards, collection, manualSales, wishlist, prefsRow] = await Promise.all([
       cardsPromise,
       cached(`collection:${userId}`, USER_DATA_TTL_MS, async () => {
         const result = await pool.query(`
@@ -686,10 +711,17 @@ app.get('/api/bootstrap', async (req, res) => {
           ORDER BY w.created_at DESC
         `, [userId]);
         return result.rows;
-      }, versionFn)
+      }, versionFn),
+      pool.query('SELECT auto_sell_surplus, keep_foil_priority FROM users WHERE id = $1', [userId])
     ]);
 
-    res.json({ cards, collection, manualSales, wishlist });
+    const userPrefs = prefsRow.rows[0] || {};
+    const saleSettings = {
+      autoSellSurplus: Boolean(userPrefs.auto_sell_surplus),
+      keepFoilPriority: userPrefs.keep_foil_priority !== false
+    };
+
+    res.json({ cards, collection, manualSales, wishlist, saleSettings });
   } catch (err) {
     console.error('Error in /api/bootstrap:', err);
     res.status(500).json({ error: 'Internal Server Error' });
@@ -1117,8 +1149,9 @@ app.post('/api/wishlist', async (req, res) => {
   }
 });
 
-// Shared helper to compute which cards a user has on sale (manual + auto-surplus)
-function computeUserSaleItems(cardsRows, manualSalesMap) {
+// Shared helper to compute which cards a user has on sale (manual + optional auto-surplus)
+function computeUserSaleItems(cardsRows, manualSalesMap, saleSettings = {}) {
+  const { autoSellSurplus = false, keepFoilPriority = true } = saleSettings;
   const cardsOnSale = [];
   let totalCopies = 0;
   let totalNormal = 0;
@@ -1134,19 +1167,26 @@ function computeUserSaleItems(cardsRows, manualSalesMap) {
     const setName = (c.set_name || '').toLowerCase();
     const isPromo = setName.includes('promotional') || setName.includes('promo') || r === 'promo';
     const isAlwaysFoil = r === 'rare' || r === 'epic' || r === 'legendary' || r === 'legend' || r === 'showcase' || r === 'promo' || t === 'legend';
-    const isAuto = !isPromo && (r === 'common' || r === 'uncommon');
+    const isAuto = autoSellSurplus && !isPromo && (r === 'common' || r === 'uncommon');
     const normalCount = isAlwaysFoil ? 0 : (c.normal_count || 0);
     const foilCount = isAlwaysFoil ? ((c.foil_count || 0) + (c.normal_count || 0)) : (c.foil_count || 0);
     const totalOwned = normalCount + foilCount;
     if (totalOwned === 0) return;
 
     const targetKeep = t === 'battlefield' ? 1 : 3;
+    const splitSaleCopies = (qty) => {
+      if (keepFoilPriority) {
+        const saleNormal = Math.min(normalCount, qty);
+        return { saleNormal, saleFoil: qty - saleNormal };
+      }
+      const saleFoil = Math.min(foilCount, qty);
+      return { saleNormal: qty - saleFoil, saleFoil };
+    };
 
     if (isAuto) {
       if (totalOwned > targetKeep) {
         const surplus = totalOwned - targetKeep;
-        const saleNormal = Math.min(normalCount, surplus);
-        const saleFoil = surplus - saleNormal;
+        const { saleNormal, saleFoil } = splitSaleCopies(surplus);
         cardsOnSale.push({
           id: c.id,
           name: c.name,
@@ -1174,8 +1214,7 @@ function computeUserSaleItems(cardsRows, manualSalesMap) {
       const manual = manualSalesMap[c.id];
       if (manual && manual.onSale && manual.saleTotal > 0) {
         const effectiveSaleQty = Math.max(1, Math.min(totalOwned, manual.saleTotal));
-        const saleNormal = Math.min(normalCount, effectiveSaleQty);
-        const saleFoil = effectiveSaleQty - saleNormal;
+        const { saleNormal, saleFoil } = splitSaleCopies(effectiveSaleQty);
         cardsOnSale.push({
           id: c.id,
           name: c.name,
@@ -1229,7 +1268,11 @@ async function buildPublicSalePayload(userRow) {
     console.warn('Could not read user_manual_sales table:', err.message);
   }
 
-  const { cardsOnSale, totalCopies, totalNormal, totalFoil } = computeUserSaleItems(cardsRes.rows, manualSalesMap);
+  const saleSettings = {
+    autoSellSurplus: Boolean(userRow.auto_sell_surplus),
+    keepFoilPriority: userRow.keep_foil_priority !== false
+  };
+  const { cardsOnSale, totalCopies, totalNormal, totalFoil } = computeUserSaleItems(cardsRes.rows, manualSalesMap, saleSettings);
 
   let wishlistCards = [];
   try {
@@ -1278,8 +1321,9 @@ async function buildPublicSalePayload(userRow) {
 async function handlePublicSale(req, res) {
   const targetUsername = (req.params.username || 'XDavider').trim();
   try {
+    await ensureSalePreferencesColumns();
     const userRes = await pool.query(
-      'SELECT id, username, display_name, discord_handle, contact_notes, is_public FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1',
+      'SELECT id, username, display_name, discord_handle, contact_notes, is_public, auto_sell_surplus, keep_foil_priority FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1',
       [targetUsername]
     );
     if (userRes.rows.length === 0 || !userRes.rows[0].is_public) {
@@ -1727,8 +1771,10 @@ app.delete('/api/communities/:id/leave', async (req, res) => {
 
 // Helper: peers who share at least one community with `userId` (optionally filtered by `communityId`)
 async function getSharedCommunityPeers(userId, communityId = null) {
+  await ensureSalePreferencesColumns();
   const r = await pool.query(`
     SELECT u.id, u.username, u.display_name, u.discord_handle, u.contact_notes, u.is_public,
+           u.auto_sell_surplus, u.keep_foil_priority,
            array_agg(DISTINCT c.name) AS shared_communities
     FROM community_members cm1
     JOIN community_members cm2 ON cm1.community_id = cm2.community_id
@@ -1737,7 +1783,7 @@ async function getSharedCommunityPeers(userId, communityId = null) {
     WHERE cm1.user_id = $1
       AND cm2.user_id <> $1
       AND ($2::uuid IS NULL OR cm1.community_id = $2::uuid)
-    GROUP BY u.id, u.username, u.display_name, u.discord_handle, u.contact_notes, u.is_public
+    GROUP BY u.id, u.username, u.display_name, u.discord_handle, u.contact_notes, u.is_public, u.auto_sell_surplus, u.keep_foil_priority
     ORDER BY u.display_name ASC
   `, [userId, communityId || null]);
   return r.rows;
@@ -1834,7 +1880,8 @@ app.get('/api/market/card/:cardId', async (req, res) => {
       const manual = manualByUser.get(row.user_id);
       const { cardsOnSale } = computeUserSaleItems(
         [{ ...card, normal_count: row.normal_count, foil_count: row.foil_count }],
-        manual ? { [card.id]: manual } : {}
+        manual ? { [card.id]: manual } : {},
+        { autoSellSurplus: Boolean(peer.auto_sell_surplus), keepFoilPriority: peer.keep_foil_priority !== false }
       );
       if (cardsOnSale.length > 0) {
         const item = cardsOnSale[0];
@@ -1929,7 +1976,8 @@ app.get('/api/market/matches', async (req, res) => {
         const manual = manualByUserCard.get(`${col.user_id}:${col.card_id}`);
         const { cardsOnSale } = computeUserSaleItems(
           [{ ...card, normal_count: col.normal_count, foil_count: col.foil_count }],
-          manual ? { [card.id]: manual } : {}
+          manual ? { [card.id]: manual } : {},
+          { autoSellSurplus: Boolean(peer.auto_sell_surplus), keepFoilPriority: peer.keep_foil_priority !== false }
         );
         if (cardsOnSale.length > 0) {
           const item = cardsOnSale[0];
@@ -1954,7 +2002,7 @@ app.get('/api/market/matches', async (req, res) => {
     }
 
     // 2) TO SELL: Cards I have on sale that peers have in their wishlist
-    const [myCols, myManuals] = await Promise.all([
+    const [myCols, myManuals, myPrefsRes] = await Promise.all([
       pool.query(`
         SELECT c.*, uc.normal_count, uc.foil_count
         FROM user_collection uc
@@ -1964,14 +2012,19 @@ app.get('/api/market/matches', async (req, res) => {
       pool.query(
         'SELECT card_id, on_sale, sale_total, featured FROM user_manual_sales WHERE user_id = $1',
         [userId]
-      )
+      ),
+      pool.query('SELECT auto_sell_surplus, keep_foil_priority FROM users WHERE id = $1', [userId])
     ]);
 
     const myManualMap = {};
     myManuals.rows.forEach(r => {
       myManualMap[r.card_id] = { onSale: r.on_sale, saleTotal: r.sale_total, featured: Boolean(r.featured) };
     });
-    const { cardsOnSale: mySaleItems } = computeUserSaleItems(myCols.rows, myManualMap);
+    const myPrefs = myPrefsRes.rows[0] || {};
+    const { cardsOnSale: mySaleItems } = computeUserSaleItems(myCols.rows, myManualMap, {
+      autoSellSurplus: Boolean(myPrefs.auto_sell_surplus),
+      keepFoilPriority: myPrefs.keep_foil_priority !== false
+    });
 
     const toSell = [];
     if (mySaleItems.length > 0) {
