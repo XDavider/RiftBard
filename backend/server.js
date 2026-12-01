@@ -40,6 +40,44 @@ function ensureSalePreferencesColumns() {
   return salePrefsSchemaPromise;
 }
 
+let passwordResetSchemaPromise = null;
+function ensurePasswordResetTable() {
+  if (!passwordResetSchemaPromise) {
+    passwordResetSchemaPromise = pool.query(`
+      CREATE TABLE IF NOT EXISTS password_reset_tokens (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        token_hash TEXT NOT NULL,
+        created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+        expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+        used_at TIMESTAMP WITH TIME ZONE,
+        created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_user_id
+        ON password_reset_tokens (user_id);
+    `).catch((err) => {
+      passwordResetSchemaPromise = null;
+      console.warn('Could not ensure password_reset_tokens table:', err.message);
+    });
+  }
+  return passwordResetSchemaPromise;
+}
+
+const RESET_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function generateResetCode() {
+  const bytes = crypto.randomBytes(8);
+  let raw = '';
+  for (let i = 0; i < 8; i++) {
+    raw += RESET_CODE_ALPHABET[bytes[i] % RESET_CODE_ALPHABET.length];
+  }
+  return `RB-${raw.slice(0, 4)}-${raw.slice(4, 8)}`;
+}
+
+function hashResetCode(code) {
+  const normalized = String(code || '').trim().toUpperCase();
+  return crypto.createHash('sha256').update(normalized).digest('hex');
+}
+
 async function userDataVersion(userId) {
   await ensureSalePreferencesColumns();
   const r = await pool.query(`
@@ -456,6 +494,105 @@ app.post('/api/auth/login', async (req, res) => {
   }
 });
 
+// POST /api/auth/reset-password (Consume admin-generated temporary reset code)
+app.post('/api/auth/reset-password', async (req, res) => {
+  const ip = getClientIp(req);
+  const rateLimit = checkLoginRateLimit(ip);
+  if (rateLimit.blocked) {
+    return res.status(429).json({
+      success: false,
+      error: `Demasiados intentos fallidos. Inténtalo de nuevo en ${rateLimit.minutesLeft} minuto(s).`
+    });
+  }
+
+  const { username, code, newPassword } = req.body || {};
+  const cleanUsername = String(username || '').trim();
+  const cleanCode = String(code || '').trim().toUpperCase();
+  const cleanPassword = String(newPassword || '').trim();
+
+  if (!cleanUsername || !cleanCode) {
+    return res.status(400).json({ success: false, error: 'Introduce tu usuario y el código temporal.' });
+  }
+  if (cleanPassword.length < 6) {
+    return res.status(400).json({ success: false, error: 'La nueva contraseña debe tener al menos 6 caracteres.' });
+  }
+
+  const client = await pool.connect();
+  try {
+    await ensurePasswordResetTable();
+    await client.query('BEGIN');
+
+    const userRes = await client.query(
+      `SELECT id, username, display_name, role
+       FROM users
+       WHERE LOWER(username) = LOWER($1)
+       LIMIT 1`,
+      [cleanUsername]
+    );
+
+    if (userRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      recordLoginFailure(ip);
+      return res.status(400).json({ success: false, error: 'Usuario o código temporal inválido o caducado.' });
+    }
+
+    const user = userRes.rows[0];
+    const tokenRes = await client.query(
+      `SELECT id, token_hash
+       FROM password_reset_tokens
+       WHERE user_id = $1
+         AND used_at IS NULL
+         AND expires_at > CURRENT_TIMESTAMP
+       ORDER BY created_at DESC
+       LIMIT 5`,
+      [user.id]
+    );
+
+    const inputHash = hashResetCode(cleanCode);
+    const matched = tokenRes.rows.find((row) => timingSafeHexEqual(inputHash, row.token_hash));
+
+    if (!matched) {
+      await client.query('ROLLBACK');
+      recordLoginFailure(ip);
+      return res.status(400).json({ success: false, error: 'Usuario o código temporal inválido o caducado.' });
+    }
+
+    const newHash = hashPassword(cleanPassword);
+    await client.query(
+      'UPDATE users SET password_hash = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
+      [newHash, user.id]
+    );
+    await client.query(
+      'UPDATE password_reset_tokens SET used_at = CURRENT_TIMESTAMP WHERE user_id = $1 AND used_at IS NULL',
+      [user.id]
+    );
+
+    await client.query('COMMIT');
+    clearLoginAttempts(ip);
+
+    const token = generateToken({
+      userId: user.id,
+      role: user.role,
+      username: user.username
+    });
+
+    res.json({
+      success: true,
+      token,
+      userId: user.id,
+      role: user.role,
+      username: user.username,
+      displayName: user.display_name
+    });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Error resetting password:', err);
+    res.status(500).json({ success: false, error: 'Error interno al restablecer la contraseña.' });
+  } finally {
+    client.release();
+  }
+});
+
 // POST /api/auth/guest (Guest Access: creates isolated guest session)
 app.post('/api/auth/guest', (req, res) => {
   const token = generateToken({ role: 'guest', username: 'Invitado' });
@@ -566,6 +703,110 @@ app.patch('/api/me', async (req, res) => {
   } catch (err) {
     console.error('Error updating profile:', err);
     res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+
+// POST /api/me/password - Change own password while authenticated
+app.post('/api/me/password', async (req, res) => {
+  if (req.user.role === 'guest') {
+    return res.status(403).json({ success: false, error: 'Acción no permitida en modo invitado' });
+  }
+  const { currentPassword, newPassword } = req.body || {};
+  const cleanCurrent = String(currentPassword || '').trim();
+  const cleanNew = String(newPassword || '').trim();
+
+  if (!cleanCurrent || !cleanNew) {
+    return res.status(400).json({ success: false, error: 'Introduce tu contraseña actual y la nueva.' });
+  }
+  if (cleanNew.length < 6) {
+    return res.status(400).json({ success: false, error: 'La nueva contraseña debe tener al menos 6 caracteres.' });
+  }
+
+  try {
+    const userRes = await pool.query(
+      'SELECT id, username, password_hash FROM users WHERE id = $1 LIMIT 1',
+      [req.user.userId]
+    );
+    if (userRes.rows.length === 0) {
+      return res.status(404).json({ success: false, error: 'Usuario no encontrado' });
+    }
+    const user = userRes.rows[0];
+    const check = verifyPassword(cleanCurrent, user.password_hash, user.username);
+    if (!check.valid) {
+      return res.status(401).json({ success: false, error: 'La contraseña actual no es correcta.' });
+    }
+
+    const updatedHash = hashPassword(cleanNew);
+    await pool.query(
+      'UPDATE users SET password_hash = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
+      [updatedHash, user.id]
+    );
+    res.json({ success: true, message: 'Contraseña actualizada correctamente.' });
+  } catch (err) {
+    console.error('Error changing password:', err);
+    res.status(500).json({ success: false, error: 'Error interno al cambiar la contraseña.' });
+  }
+});
+
+// POST /api/admin/users/:identifier/reset-token - Generate a 30-min one-time reset code (Admin only)
+app.post('/api/admin/users/:identifier/reset-token', async (req, res) => {
+  if (!isAdminUser(req.user)) {
+    return res.status(403).json({ success: false, error: 'Solo el administrador puede generar códigos de recuperación.' });
+  }
+  const cleanIdentifier = String(req.params.identifier || '').trim();
+  if (!cleanIdentifier) {
+    return res.status(400).json({ success: false, error: 'Indica el usuario o ID.' });
+  }
+
+  const client = await pool.connect();
+  try {
+    await ensurePasswordResetTable();
+    await client.query('BEGIN');
+
+    const userRes = await client.query(
+      `SELECT id, username, display_name
+       FROM users
+       WHERE id::text = $1 OR LOWER(username) = LOWER($1)
+       LIMIT 1`,
+      [cleanIdentifier]
+    );
+    if (userRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ success: false, error: `No existe ningún usuario "${cleanIdentifier}".` });
+    }
+
+    const targetUser = userRes.rows[0];
+    const code = generateResetCode();
+    const tokenHash = hashResetCode(code);
+
+    // Invalidate previous unused codes for this user so only the latest is active
+    await client.query(
+      'UPDATE password_reset_tokens SET used_at = CURRENT_TIMESTAMP WHERE user_id = $1 AND used_at IS NULL',
+      [targetUser.id]
+    );
+
+    const insertRes = await client.query(
+      `INSERT INTO password_reset_tokens (user_id, token_hash, created_by, expires_at)
+       VALUES ($1, $2, $3, CURRENT_TIMESTAMP + INTERVAL '30 minutes')
+       RETURNING expires_at`,
+      [targetUser.id, tokenHash, req.user.userId]
+    );
+
+    await client.query('COMMIT');
+    res.json({
+      success: true,
+      userId: targetUser.id,
+      username: targetUser.username,
+      displayName: targetUser.display_name,
+      code,
+      expiresAt: insertRes.rows[0].expires_at
+    });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Error generating reset token:', err);
+    res.status(500).json({ success: false, error: 'Error interno al generar el código de recuperación.' });
+  } finally {
+    client.release();
   }
 });
 

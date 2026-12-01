@@ -6,6 +6,7 @@ import {
 
 export default function CommunityMarketView({ apiUrl, allCards = [], userRole, currentUsername }) {
   const isGuest = userRole === 'guest';
+  const isAdmin = userRole === 'admin' || userRole === 'owner';
 
   const [subTab, setSubTab] = useState('tracker'); // 'tracker' | 'matches' | 'members'
   const [communities, setCommunities] = useState([]);
@@ -45,6 +46,21 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileSavedMsg, setProfileSavedMsg] = useState('');
   const [copiedDiscord, setCopiedDiscord] = useState('');
+
+  // Admin password reset state
+  const [adminResetTarget, setAdminResetTarget] = useState('');
+  const [adminResetResult, setAdminResetResult] = useState(null);
+  const [adminResetErr, setAdminResetErr] = useState('');
+  const [adminResetLoading, setAdminResetLoading] = useState(false);
+  const [copiedResetCode, setCopiedResetCode] = useState(false);
+
+  // Own password change state
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [pwChangeMsg, setPwChangeMsg] = useState('');
+  const [pwChangeErr, setPwChangeErr] = useState('');
 
   const authHeaders = () => {
     const token = localStorage.getItem('riftbard_vault_token') || sessionStorage.getItem('riftbard_vault_token');
@@ -259,6 +275,78 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
     }
   };
 
+  const handleGenerateResetToken = async (identifier) => {
+    const target = String(identifier || adminResetTarget || '').trim();
+    if (!target) {
+      setAdminResetErr('Escribe el nombre de usuario a recuperar.');
+      return;
+    }
+    setAdminResetLoading(true);
+    setAdminResetErr('');
+    setAdminResetResult(null);
+    setCopiedResetCode(false);
+    try {
+      const res = await fetch(`${apiUrl}/admin/users/${encodeURIComponent(target)}/reset-token`, {
+        method: 'POST',
+        headers: authHeaders()
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setAdminResetErr(data.error || 'No se pudo generar el código');
+        return;
+      }
+      setAdminResetResult(data);
+      setAdminResetTarget('');
+    } catch {
+      setAdminResetErr('Error de conexión al generar el código.');
+    } finally {
+      setAdminResetLoading(false);
+    }
+  };
+
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    setPwChangeErr('');
+    setPwChangeMsg('');
+    if (!currentPassword.trim() || !newPassword.trim()) {
+      setPwChangeErr('Rellena la contraseña actual y la nueva.');
+      return;
+    }
+    if (newPassword.trim().length < 6) {
+      setPwChangeErr('La nueva contraseña debe tener al menos 6 caracteres.');
+      return;
+    }
+    if (newPassword.trim() !== confirmPassword.trim()) {
+      setPwChangeErr('Las nuevas contraseñas no coinciden.');
+      return;
+    }
+    setChangingPassword(true);
+    try {
+      const res = await fetch(`${apiUrl}/me/password`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          currentPassword: currentPassword.trim(),
+          newPassword: newPassword.trim()
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setPwChangeErr(data.error || 'No se pudo cambiar la contraseña.');
+        return;
+      }
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setPwChangeMsg('Contraseña actualizada correctamente.');
+      setTimeout(() => setPwChangeMsg(''), 3000);
+    } catch {
+      setPwChangeErr('Error de conexión al cambiar la contraseña.');
+    } finally {
+      setChangingPassword(false);
+    }
+  };
+
   const copyText = (text, key) => {
     if (!text) return;
     navigator.clipboard.writeText(text);
@@ -332,7 +420,7 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
                 type="text"
                 value={joinCode}
                 onChange={(e) => setJoinCode(e.target.value)}
-                placeholder="Código de invitación (ej. RB-CORUNA-2026)"
+                placeholder="Código de invitación (ej. RB-XYZ-123)"
                 className="flex-1 px-3 py-2 rounded-lg bg-surface border border-line text-sm text-ink-primary font-mono uppercase outline-none focus:border-[#B45309]"
                 required
               />
@@ -379,11 +467,10 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
             <button
               type="button"
               onClick={() => setSelectedCommunityId('')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                selectedCommunityId === ''
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${selectedCommunityId === ''
                   ? 'bg-[#B45309] text-white'
                   : 'bg-subtle border border-line text-ink-secondary hover:text-ink-primary'
-              }`}
+                }`}
             >
               Todas ({communities.length})
             </button>
@@ -393,11 +480,10 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
               communities.map((comm) => (
                 <div
                   key={comm.id}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${
-                    selectedCommunityId === comm.id
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${selectedCommunityId === comm.id
                       ? 'bg-[#FFFBEB] dark:bg-amber-950/50 border-[#B45309] text-[#92400E] dark:text-amber-300'
                       : 'bg-subtle border-line text-ink-secondary'
-                  }`}
+                    }`}
                 >
                   <button
                     type="button"
@@ -441,11 +527,10 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
           <button
             type="button"
             onClick={() => setSubTab('tracker')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 cursor-pointer transition-colors ${
-              subTab === 'tracker'
+            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 cursor-pointer transition-colors ${subTab === 'tracker'
                 ? 'bg-[#B45309] text-white'
                 : 'bg-surface border border-line text-ink-secondary hover:text-ink-primary'
-            }`}
+              }`}
           >
             <Search size={15} />
             <span>Rastreador de Cartas</span>
@@ -453,11 +538,10 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
           <button
             type="button"
             onClick={() => setSubTab('matches')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 cursor-pointer transition-colors ${
-              subTab === 'matches'
+            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 cursor-pointer transition-colors ${subTab === 'matches'
                 ? 'bg-[#B45309] text-white'
                 : 'bg-surface border border-line text-ink-secondary hover:text-ink-primary'
-            }`}
+              }`}
           >
             <ArrowRightLeft size={15} />
             <span>Matches Automáticos</span>
@@ -465,11 +549,10 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
           <button
             type="button"
             onClick={() => setSubTab('members')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 cursor-pointer transition-colors ${
-              subTab === 'members'
+            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 cursor-pointer transition-colors ${subTab === 'members'
                 ? 'bg-[#B45309] text-white'
                 : 'bg-surface border border-line text-ink-secondary hover:text-ink-primary'
-            }`}
+              }`}
           >
             <UserCheck size={15} />
             <span>Miembros y Mi Perfil</span>
@@ -497,9 +580,8 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
                     key={c.id}
                     type="button"
                     onClick={() => loadCardMarket(c)}
-                    className={`w-full py-2 px-2.5 flex items-center gap-3 text-left rounded-lg transition-colors cursor-pointer ${
-                      selectedCard?.id === c.id ? 'bg-[#FFFBEB] dark:bg-amber-950/40' : 'hover:bg-subtle'
-                    }`}
+                    className={`w-full py-2 px-2.5 flex items-center gap-3 text-left rounded-lg transition-colors cursor-pointer ${selectedCard?.id === c.id ? 'bg-[#FFFBEB] dark:bg-amber-950/40' : 'hover:bg-subtle'
+                      }`}
                   >
                     {c.image_url && (
                       <img src={c.image_url} alt={c.name} className="w-9 h-12 object-cover rounded border border-line shrink-0" />
@@ -726,7 +808,61 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
         {subTab === 'members' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
             {/* Members Directory */}
-            <div className="lg:col-span-7 bg-surface border border-line rounded-2xl p-4 sm:p-5 space-y-3">
+            <div className="lg:col-span-7 space-y-4">
+              {isAdmin && (
+                <div className="bg-surface border border-[#FDE68A] dark:border-amber-700/60 rounded-2xl p-4 sm:p-5 space-y-3">
+                  <div className="flex items-center gap-2">
+                    <KeyRound size={15} className="text-[#B45309]" />
+                    <h3 className="text-sm font-bold text-ink-primary">Admin: Generar código de recuperación</h3>
+                  </div>
+                  <p className="text-xs text-ink-secondary">
+                    Si un jugador olvidó su contraseña, genera un código temporal de 30 minutos y pásaselo por Discord. No afecta a su colección.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <input
+                      type="text"
+                      value={adminResetTarget}
+                      onChange={(e) => setAdminResetTarget(e.target.value)}
+                      placeholder="Usuario (ej. juan_tcg)"
+                      className="flex-1 min-w-[180px] px-3 py-2 rounded-lg bg-subtle border border-line text-sm text-ink-primary outline-none focus:border-[#B45309]"
+                    />
+                    <button
+                      type="button"
+                      disabled={adminResetLoading}
+                      onClick={() => handleGenerateResetToken(adminResetTarget)}
+                      className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-[#B45309] hover:bg-[#92400E] text-white cursor-pointer disabled:opacity-50"
+                    >
+                      {adminResetLoading ? 'Generando...' : 'Generar código'}
+                    </button>
+                  </div>
+                  {adminResetErr && (
+                    <p className="text-xs font-medium text-[#B91C1C]">{adminResetErr}</p>
+                  )}
+                  {adminResetResult && (
+                    <div className="p-3 rounded-xl bg-[#FFFBEB] dark:bg-amber-950/40 border border-[#FDE68A] dark:border-amber-700/60 flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-xs text-[#92400E] dark:text-amber-200">
+                        Código para <strong>@{adminResetResult.username}</strong>:{' '}
+                        <span className="font-mono font-bold text-sm">{adminResetResult.code}</span>{' '}
+                        <span className="opacity-80">(caduca en 30 min)</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(adminResetResult.code);
+                          setCopiedResetCode(true);
+                          setTimeout(() => setCopiedResetCode(false), 2000);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-surface border border-line text-xs font-semibold text-ink-primary flex items-center gap-1 cursor-pointer"
+                      >
+                        {copiedResetCode ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
+                        <span>{copiedResetCode ? 'Copiado' : 'Copiar'}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="bg-surface border border-line rounded-2xl p-4 sm:p-5 space-y-3">
               <h3 className="text-sm font-bold text-ink-primary">Miembros de tus comunidades ({members.length})</h3>
               {loadingMembers ? (
                 <p className="text-xs text-ink-muted">Cargando miembros...</p>
@@ -745,6 +881,18 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => handleGenerateResetToken(m.username)}
+                            disabled={adminResetLoading}
+                            title={`Generar código de recuperación para @${m.username}`}
+                            className="px-2.5 py-1 rounded-lg bg-surface border border-line hover:border-[#B45309] text-xs font-medium text-ink-primary flex items-center gap-1 cursor-pointer"
+                          >
+                            <KeyRound size={12} className="text-[#B45309]" />
+                            <span>Reset clave</span>
+                          </button>
+                        )}
                         {m.discordHandle && (
                           <button
                             type="button"
@@ -771,10 +919,12 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
                   ))}
                 </div>
               )}
+              </div>
             </div>
 
-            {/* My Market Profile */}
-            <form onSubmit={handleSaveProfile} className="lg:col-span-5 bg-surface border border-line rounded-2xl p-4 sm:p-5 space-y-3 h-fit">
+            {/* My Market Profile & Change Password */}
+            <div className="lg:col-span-5 space-y-4 h-fit">
+              <form onSubmit={handleSaveProfile} className="bg-surface border border-line rounded-2xl p-4 sm:p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-bold text-ink-primary">Mi Perfil Público</h3>
                 {currentUsername && (
@@ -843,7 +993,54 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
                   <span>{savingProfile ? 'Guardando...' : 'Guardar perfil'}</span>
                 </button>
               </div>
-            </form>
+              </form>
+
+              <form onSubmit={handleChangePassword} className="bg-surface border border-line rounded-2xl p-4 sm:p-5 space-y-3">
+                <div className="flex items-center gap-2">
+                  <KeyRound size={15} className="text-[#B45309]" />
+                  <h3 className="text-sm font-bold text-ink-primary">Cambiar mi contraseña</h3>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-ink-secondary">Contraseña actual</label>
+                  <input
+                    type="password"
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg bg-subtle border border-line text-sm text-ink-primary outline-none focus:border-[#B45309]"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-ink-secondary">Nueva contraseña (mín. 6 caracteres)</label>
+                  <input
+                    type="password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg bg-subtle border border-line text-sm text-ink-primary outline-none focus:border-[#B45309]"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-ink-secondary">Repetir nueva contraseña</label>
+                  <input
+                    type="password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg bg-subtle border border-line text-sm text-ink-primary outline-none focus:border-[#B45309]"
+                  />
+                </div>
+                {pwChangeErr && <p className="text-xs font-medium text-[#B91C1C]">{pwChangeErr}</p>}
+                <div className="flex items-center justify-between pt-1">
+                  <span className="text-xs font-medium text-emerald-600">{pwChangeMsg}</span>
+                  <button
+                    type="submit"
+                    disabled={changingPassword}
+                    className="px-4 py-2 rounded-lg text-xs font-semibold bg-[#B45309] hover:bg-[#92400E] text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Save size={13} />
+                    <span>{changingPassword ? 'Actualizando...' : 'Cambiar contraseña'}</span>
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
         )}
       </div>

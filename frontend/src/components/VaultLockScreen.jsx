@@ -14,11 +14,12 @@ const DiscordIcon = ({ className = "w-3.5 h-3.5" }) => (
 export default function VaultLockScreen({ apiUrl, API_URL, onUnlock, onUnlockSuccess }) {
   const effectiveApiUrl = (apiUrl || API_URL || '/api').replace(/\/$/, '');
   const handleSuccess = onUnlock || onUnlockSuccess || (() => {});
-  const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
+  const [authMode, setAuthMode] = useState('login'); // 'login' | 'register' | 'reset'
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [discordHandle, setDiscordHandle] = useState('');
   const [inviteCode, setInviteCode] = useState('');
+  const [resetCode, setResetCode] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -53,23 +54,48 @@ export default function VaultLockScreen({ apiUrl, API_URL, onUnlock, onUnlockSuc
       return;
     }
 
+    if (authMode === 'reset') {
+      if (!resetCode.trim()) {
+        setError('Introduce el código temporal que te dio el administrador');
+        triggerShake();
+        return;
+      }
+      if (password.trim().length < 6) {
+        setError('La nueva contraseña debe tener al menos 6 caracteres');
+        triggerShake();
+        return;
+      }
+    }
+
     setLoading(true);
     setError('');
 
     try {
-      const endpoint = authMode === 'register' ? `${effectiveApiUrl}/auth/register` : `${effectiveApiUrl}/auth/login`;
-      const payload = authMode === 'register'
-        ? {
-            username: username.trim(),
-            display_name: displayName.trim() || username.trim(),
-            discord_handle: discordHandle.trim(),
-            invite_code: inviteCode.trim(),
-            password: password.trim()
-          }
-        : {
-            username: username.trim(),
-            password: password.trim()
-          };
+      const endpoint =
+        authMode === 'register'
+          ? `${effectiveApiUrl}/auth/register`
+          : authMode === 'reset'
+            ? `${effectiveApiUrl}/auth/reset-password`
+            : `${effectiveApiUrl}/auth/login`;
+      const payload =
+        authMode === 'register'
+          ? {
+              username: username.trim(),
+              display_name: displayName.trim() || username.trim(),
+              discord_handle: discordHandle.trim(),
+              invite_code: inviteCode.trim(),
+              password: password.trim()
+            }
+          : authMode === 'reset'
+            ? {
+                username: username.trim(),
+                code: resetCode.trim(),
+                newPassword: password.trim()
+              }
+            : {
+                username: username.trim(),
+                password: password.trim()
+              };
 
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -94,7 +120,14 @@ export default function VaultLockScreen({ apiUrl, API_URL, onUnlock, onUnlockSuc
         sessionStorage.removeItem('riftbard_guest_collection');
         handleSuccess(data.token, userRole, resolvedUsername);
       } else {
-        setError(data.error || (authMode === 'register' ? 'No se pudo crear la cuenta' : 'Usuario o contraseña incorrectos'));
+        setError(
+          data.error ||
+            (authMode === 'register'
+              ? 'No se pudo crear la cuenta'
+              : authMode === 'reset'
+                ? 'No se pudo restablecer la contraseña'
+                : 'Usuario o contraseña incorrectos')
+        );
         triggerShake();
       }
     } catch (err) {
@@ -196,6 +229,31 @@ export default function VaultLockScreen({ apiUrl, API_URL, onUnlock, onUnlockSuc
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
+          {authMode === 'reset' && (
+            <>
+              <div className="p-3 rounded-[10px] bg-[#FFFBEB] dark:bg-amber-950/40 border border-[#FDE68A] dark:border-amber-700/60 text-xs text-[#92400E] dark:text-amber-300 leading-relaxed">
+                Pide un código temporal al administrador (por Discord) e introdúcelo aquí para elegir una nueva contraseña sin perder tu colección.
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold tracking-wider text-ink-secondary uppercase flex justify-between items-center px-0.5">
+                  <span>Código temporal</span>
+                  <span className="text-[11px] text-[#B45309] font-medium">Caduca en 30 min</span>
+                </label>
+                <div className="relative flex items-center">
+                  <KeyRound className="absolute left-3.5 w-4 h-4 text-ink-muted pointer-events-none" />
+                  <input
+                    type="text"
+                    value={resetCode}
+                    onChange={(e) => setResetCode(e.target.value)}
+                    placeholder="Ej. RB-A7K2-9M4P"
+                    disabled={loading || guestLoading}
+                    className="w-full min-h-[42px] pl-10 pr-4 rounded-[10px] bg-surface border border-line hover:border-line-strong focus:border-[#B45309] focus:ring-2 focus:ring-[#B45309]/15 text-ink-primary placeholder-ink-muted text-base sm:text-sm transition-all outline-none font-mono uppercase"
+                  />
+                </div>
+              </div>
+            </>
+          )}
+
           {authMode === 'register' && (
             <div className="space-y-1.5">
               <label className="text-xs font-semibold tracking-wider text-ink-secondary uppercase flex justify-between items-center px-0.5">
@@ -270,8 +328,10 @@ export default function VaultLockScreen({ apiUrl, API_URL, onUnlock, onUnlockSuc
           {/* Password Input */}
           <div className="space-y-1.5">
             <label className="text-xs font-semibold tracking-wider text-ink-secondary uppercase flex justify-between items-center px-0.5">
-              <span>Contraseña</span>
-              <span className="text-[11px] text-ink-muted font-normal">Clave de acceso</span>
+              <span>{authMode === 'reset' ? 'Nueva contraseña' : 'Contraseña'}</span>
+              <span className="text-[11px] text-ink-muted font-normal">
+                {authMode === 'reset' ? 'Mínimo 6 caracteres' : 'Clave de acceso'}
+              </span>
             </label>
 
             <div className="relative flex items-center">
@@ -303,8 +363,8 @@ export default function VaultLockScreen({ apiUrl, API_URL, onUnlock, onUnlockSuc
             </div>
           )}
 
-          {/* Remember Checkbox */}
-          <div className="flex items-center justify-between px-0.5 text-xs text-ink-secondary">
+          {/* Remember Checkbox + Forgot Password */}
+          <div className="flex items-center justify-between px-0.5 text-xs text-ink-secondary gap-2">
             <label className="flex items-center gap-2 cursor-pointer select-none min-h-[36px]">
               <input
                 type="checkbox"
@@ -314,6 +374,23 @@ export default function VaultLockScreen({ apiUrl, API_URL, onUnlock, onUnlockSuc
               />
               <span>Recordar sesión</span>
             </label>
+            {authMode === 'login' ? (
+              <button
+                type="button"
+                onClick={() => { setAuthMode('reset'); setError(''); }}
+                className="text-xs font-semibold text-[#B45309] hover:underline cursor-pointer py-1"
+              >
+                ¿Olvidaste tu contraseña?
+              </button>
+            ) : authMode === 'reset' ? (
+              <button
+                type="button"
+                onClick={() => { setAuthMode('login'); setError(''); }}
+                className="text-xs font-semibold text-[#B45309] hover:underline cursor-pointer py-1"
+              >
+                Volver a iniciar sesión
+              </button>
+            ) : null}
           </div>
 
           {/* Owner Submit Button */}
@@ -325,11 +402,23 @@ export default function VaultLockScreen({ apiUrl, API_URL, onUnlock, onUnlockSuc
             {loading ? (
               <>
                 <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                <span>{authMode === 'register' ? 'Creando cuenta...' : 'Verificando...'}</span>
+                <span>
+                  {authMode === 'register'
+                    ? 'Creando cuenta...'
+                    : authMode === 'reset'
+                      ? 'Restableciendo...'
+                      : 'Verificando...'}
+                </span>
               </>
             ) : (
               <>
-                <span>{authMode === 'register' ? 'Crear cuenta y entrar' : 'Desbloquear Bóveda'}</span>
+                <span>
+                  {authMode === 'register'
+                    ? 'Crear cuenta y entrar'
+                    : authMode === 'reset'
+                      ? 'Cambiar contraseña y entrar'
+                      : 'Desbloquear Bóveda'}
+                </span>
                 <ArrowRight className="w-4 h-4" />
               </>
             )}
