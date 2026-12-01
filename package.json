@@ -1,6 +1,6 @@
 {
   "name": "riftbard",
-  "version": "2.2.0",
+  "version": "3.0.0",
   "description": "RiftBard: Caretaker's Vault - Riftbound Card Collection & Deck Builder",
   "type": "module",
   "scripts": {

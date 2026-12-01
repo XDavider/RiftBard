@@ -576,10 +576,10 @@ export default function PublicSaleView({ username = null, onExitPublicMode = nul
           )}
           <div
             className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold border shadow-sm tabular-nums ${isMaxed
-                ? 'bg-[#161615] text-white border-white/25'
-                : qty > 0
-                  ? 'bg-[#15803D] text-white border-green-300/50'
-                  : 'bg-black/75 text-white border-white/20'
+              ? 'bg-[#161615] text-white border-white/25'
+              : qty > 0
+                ? 'bg-[#15803D] text-white border-green-300/50'
+                : 'bg-black/75 text-white border-white/20'
               }`}
           >
             {qty > 0 ? `${qty}/${max}` : `${max}x`}
@@ -670,8 +670,8 @@ export default function PublicSaleView({ username = null, onExitPublicMode = nul
           )}
           <div
             className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold border shadow-sm tabular-nums ${isOffered
-                ? 'bg-[#1D4ED8] text-white border-blue-300/50'
-                : 'bg-black/75 text-white border-white/20'
+              ? 'bg-[#1D4ED8] text-white border-blue-300/50'
+              : 'bg-black/75 text-white border-white/20'
               }`}
           >
             {isOffered ? 'Ofrecida' : `${desiredQty}x`}
@@ -750,7 +750,7 @@ export default function PublicSaleView({ username = null, onExitPublicMode = nul
                   Venta
                 </span>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FFFBEB] dark:bg-amber-950/50 text-[#92400E] dark:text-amber-300 border border-[#FDE68A] dark:border-amber-700/60 shrink-0">
-                  {typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'v2.2.0'}
+                  {typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'v3.0.0'}
                 </span>
               </div>
               <p className="text-[11px] text-ink-secondary truncate">
@@ -818,8 +818,8 @@ export default function PublicSaleView({ username = null, onExitPublicMode = nul
               type="button"
               onClick={() => setIsOrderModalOpen(true)}
               className={`min-h-[40px] px-2.5 sm:px-3 rounded-lg text-xs font-semibold border flex items-center gap-1.5 cursor-pointer transition-colors ${totalOrderCount + offeredCards.length > 0
-                  ? 'bg-[#B45309] border-[#B45309] text-white'
-                  : 'bg-surface hover:bg-subtle border-line text-ink-primary'
+                ? 'bg-[#B45309] border-[#B45309] text-white'
+                : 'bg-surface hover:bg-subtle border-line text-ink-primary'
                 }`}
               title="Abrir cesta"
             >
@@ -980,8 +980,8 @@ export default function PublicSaleView({ username = null, onExitPublicMode = nul
                   type="button"
                   onClick={() => setShowFilters(prev => !prev)}
                   className={`min-h-[44px] px-3.5 rounded-[10px] text-xs font-semibold border flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${activeFiltersCount > 0 || showFilters
-                      ? 'bg-[#B45309] border-[#B45309] text-white'
-                      : 'bg-surface border-line text-ink-primary hover:bg-subtle'
+                    ? 'bg-[#B45309] border-[#B45309] text-white'
+                    : 'bg-surface border-line text-ink-primary hover:bg-subtle'
                     }`}
                 >
                   <Filter size={15} />
