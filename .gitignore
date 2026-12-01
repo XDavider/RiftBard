@@ -10,3 +10,5 @@ backend/backups/
 *.log
 supabase/migrations
 Capturas/
+backend/migrations/
+supabase/
