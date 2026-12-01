@@ -173,7 +173,18 @@ function App() {
   const [expansions, setExpansions] = useState([]);
   const [keywords, setKeywords] = useState([]);
   const [tags, setTags] = useState([]);
-  const [availableTags, setAvailableTags] = useState([]);
+  const availableTags = useMemo(() => {
+    const tagSet = new Set();
+    allCards.forEach(c => {
+      if (c.tags) {
+        c.tags.split(',').forEach(t => {
+          const trimmed = t.trim();
+          if (trimmed) tagSet.add(trimmed);
+        });
+      }
+    });
+    return Array.from(tagSet).sort();
+  }, [allCards]);
   const [sortBy, setSortBy] = useState('Name');
   const [groupBy, setGroupBy] = useState('None');
 
@@ -819,19 +830,12 @@ function App() {
   });
   const [checkingAuth, setCheckingAuth] = useState(true);
 
-  const fetchTags = async () => {
-    try {
-      const res = await fetch(`${API_URL}/tags`);
-      if (res.ok) {
-        const data = await res.json();
-        setAvailableTags(data);
-      }
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
   useEffect(() => {
+    if (isPublicSaleMode) {
+      setCheckingAuth(false);
+      return;
+    }
+
     const verifyAuth = async () => {
       const token = localStorage.getItem('riftbard_vault_token') || sessionStorage.getItem('riftbard_vault_token');
       if (!token) {
@@ -868,9 +872,9 @@ function App() {
     const handleVaultLockedEvent = () => handleLockVault();
     window.addEventListener('vault_locked', handleVaultLockedEvent);
     return () => window.removeEventListener('vault_locked', handleVaultLockedEvent);
-  }, []);
+  }, [isPublicSaleMode]);
 
-  const fetchManualSales = async () => {
+  const applyManualSalesPayload = (serverMap, cardsList) => {
     if (userRole === 'guest') {
       try {
         const stored = sessionStorage.getItem('riftbard_guest_manual_sales');
@@ -880,39 +884,31 @@ function App() {
       }
       return;
     }
+
+    let localSales = {};
     try {
-      let localSales = {};
-      try {
-        const saved = localStorage.getItem('riftbard_manual_sales');
-        if (saved) localSales = JSON.parse(saved);
-      } catch { }
+      const saved = localStorage.getItem('riftbard_manual_sales');
+      if (saved) localSales = JSON.parse(saved);
+    } catch { }
 
-      const token = localStorage.getItem('riftbard_vault_token') || sessionStorage.getItem('riftbard_vault_token');
-      const headers = {};
-      if (token) headers['Authorization'] = `Bearer ${token}`;
-
-      const res = await fetch(`${API_URL}/sales/manual`, { headers });
-      let serverMap = {};
-      if (res.ok) {
-        serverMap = await res.json();
+    const validCardIdSet = new Set((cardsList || []).map(c => c.id));
+    const filteredLocalSales = {};
+    Object.entries(localSales).forEach(([id, data]) => {
+      if (validCardIdSet.size === 0 || validCardIdSet.has(id)) {
+        filteredLocalSales[id] = data;
       }
+    });
 
-      const validCardIdSet = new Set(allCards.map(c => c.id));
-      const filteredLocalSales = {};
-      Object.entries(localSales).forEach(([id, data]) => {
-        if (validCardIdSet.size === 0 || validCardIdSet.has(id)) {
-          filteredLocalSales[id] = data;
-        }
-      });
+    const merged = { ...filteredLocalSales, ...(serverMap || {}) };
 
-      const merged = { ...filteredLocalSales, ...serverMap };
-
+    if (validCardIdSet.size > 0) {
       const localEntries = Object.entries(filteredLocalSales);
       if (localEntries.length > 0) {
-        const missingOnServer = localEntries.filter(([k]) => serverMap[k] === undefined && (validCardIdSet.size === 0 || validCardIdSet.has(k)));
+        const missingOnServer = localEntries.filter(([k]) => (serverMap || {})[k] === undefined && validCardIdSet.has(k));
         if (missingOnServer.length > 0) {
           const payloadSales = {};
           missingOnServer.forEach(([k, v]) => { payloadSales[k] = v; });
+          const token = localStorage.getItem('riftbard_vault_token') || sessionStorage.getItem('riftbard_vault_token');
           fetch(`${API_URL}/sales/manual/batch`, {
             method: 'POST',
             headers: {
@@ -923,42 +919,56 @@ function App() {
           }).catch(e => console.warn('Could not batch sync manual sales to server:', e));
         }
       }
-
-      setManualSales(merged);
-      try {
-        localStorage.setItem('riftbard_manual_sales', JSON.stringify(merged));
-      } catch { }
-    } catch (err) {
-      console.warn("Could not fetch manual sales:", err);
     }
+
+    setManualSales(merged);
+    try {
+      localStorage.setItem('riftbard_manual_sales', JSON.stringify(merged));
+    } catch { }
   };
 
-  const fetchWishlist = async () => {
-    if (userRole === 'guest') {
-      try {
-        const stored = sessionStorage.getItem('riftbard_guest_wishlist');
-        setWishlist(stored ? JSON.parse(stored) : {});
-      } catch {
-        setWishlist({});
-      }
-      return;
-    }
+  const fetchBootstrap = async () => {
     try {
-      const token = localStorage.getItem('riftbard_vault_token') || sessionStorage.getItem('riftbard_vault_token');
-      const headers = {};
-      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const res = await fetch(`${API_URL}/bootstrap`);
+      if (!res.ok) throw new Error('Network response was not ok');
+      const data = await res.json();
 
-      const res = await fetch(`${API_URL}/wishlist`, { headers });
-      if (res.ok) {
-        const data = await res.json();
-        const map = {};
-        data.forEach(item => {
-          map[item.id] = parseInt(item.quantity, 10) || 1;
-        });
-        setWishlist(map);
+      const cardsList = Array.isArray(data.cards) ? data.cards : [];
+      setAllCards(cardsList);
+
+      if (userRole === 'guest') {
+        try {
+          const storedCol = sessionStorage.getItem('riftbard_guest_collection');
+          setCollection(storedCol ? JSON.parse(storedCol) : {});
+          const storedSales = sessionStorage.getItem('riftbard_guest_manual_sales');
+          setManualSales(storedSales ? JSON.parse(storedSales) : {});
+          const storedWish = sessionStorage.getItem('riftbard_guest_wishlist');
+          setWishlist(storedWish ? JSON.parse(storedWish) : {});
+        } catch {
+          setCollection({});
+          setManualSales({});
+          setWishlist({});
+        }
+        return;
       }
+
+      const colMap = {};
+      (data.collection || []).forEach(item => {
+        colMap[item.id] = { normal_count: item.normal_count, foil_count: item.foil_count };
+      });
+      setCollection(colMap);
+
+      applyManualSalesPayload(data.manualSales || {}, cardsList);
+
+      const wishMap = {};
+      (data.wishlist || []).forEach(item => {
+        wishMap[item.id] = parseInt(item.quantity, 10) || 1;
+      });
+      setWishlist(wishMap);
     } catch (err) {
-      console.warn("Could not fetch wishlist:", err);
+      console.error('Error fetching bootstrap data:', err);
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -1017,10 +1027,6 @@ function App() {
       setCollection({});
       setManualSales({});
       setWishlist({});
-    } else {
-      fetchCollection();
-      fetchManualSales();
-      fetchWishlist();
     }
   };
 
@@ -1041,14 +1047,10 @@ function App() {
   };
 
   useEffect(() => {
-    if (isAuthenticated) {
-      fetchCards();
-      fetchCollection();
-      fetchTags();
-      fetchManualSales();
-      fetchWishlist();
+    if (isAuthenticated && !isPublicSaleMode) {
+      fetchBootstrap();
     }
-  }, [isAuthenticated, userRole]);
+  }, [isAuthenticated, userRole, isPublicSaleMode]);
 
   const handleUpdateCollection = (cardId, normalCount, foilCount) => {
     const updated = {
@@ -1308,7 +1310,6 @@ function App() {
       if (res.ok && data.success) {
         alert(data.message || "¡Sincronización completada con éxito!");
         await fetchCards();
-        await fetchTags();
       } else {
         alert("Error en la sincronización: " + (data.error || "Desconocido"));
       }

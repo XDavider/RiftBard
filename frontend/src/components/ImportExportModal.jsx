@@ -3,7 +3,7 @@ import { X, Copy, Download, Upload, Check } from 'lucide-react';
 import { getDeckFromCode, getCodeFromDeck } from '@piltoverarchive/riftbound-deck-codes';
 import { formatDeckForExport } from '../utils/deckExport';
 
-export default function ImportExportModal({ isOpen, onClose, deckCards, deckName, setDeckCards, setDeckName, API_URL, onImportSuccess, initialMode = 'export' }) {
+export default function ImportExportModal({ isOpen, onClose, deckCards, deckName, setDeckCards, setDeckName, API_URL, allCards: propAllCards = [], onImportSuccess, initialMode = 'export' }) {
   const [mode, setMode] = useState(initialMode); // 'export' | 'import'
   const [format, setFormat] = useState('code'); // 'text' | 'code'
   const [exportText, setExportText] = useState('');
@@ -120,9 +120,12 @@ export default function ImportExportModal({ isOpen, onClose, deckCards, deckName
 
       if (parsedCards.length === 0) throw new Error("No cards found in input.");
 
-      // 2. Fetch all cards to resolve IDs
-      const res = await fetch(`${API_URL}/cards?limit=10000`);
-      const allCards = await res.json();
+      // 2. Resolve card IDs from in-memory catalog first, falling back to API only if empty
+      let allCards = propAllCards;
+      if (!allCards || allCards.length === 0) {
+        const res = await fetch(`${API_URL}/cards?limit=10000`);
+        allCards = await res.json();
+      }
       const cardMap = {};
       allCards.forEach(c => cardMap[c.id] = c);
 

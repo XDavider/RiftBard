@@ -2825,6 +2825,7 @@ export default function DeckManager({
         setDeckCards={setDeckCards}
         setDeckName={setDeckName}
         API_URL={API_URL}
+        allCards={(allCards && allCards.length > 0) ? allCards : cards}
         initialMode={importExportInitialMode}
         onImportSuccess={() => setCurrentDeck('new')}
       />

@@ -7,30 +7,6 @@ import { fileURLToPath } from 'url';
 
 import crypto from 'crypto';
 
-// Ensure user_manual_sales and user_wishlist tables exist
-pool.query(`
-  CREATE TABLE IF NOT EXISTS user_manual_sales (
-    card_id VARCHAR(255) PRIMARY KEY REFERENCES cards(id) ON UPDATE CASCADE ON DELETE CASCADE,
-    on_sale BOOLEAN DEFAULT true,
-    sale_total INTEGER DEFAULT 1,
-    featured BOOLEAN DEFAULT false,
-    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-  );
-  ALTER TABLE user_manual_sales ADD COLUMN IF NOT EXISTS featured BOOLEAN DEFAULT false;
-
-  CREATE TABLE IF NOT EXISTS user_wishlist (
-    card_id VARCHAR(255) PRIMARY KEY REFERENCES cards(id) ON UPDATE CASCADE ON DELETE CASCADE,
-    quantity INTEGER DEFAULT 1,
-    notes TEXT DEFAULT '',
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-  );
-  ALTER TABLE user_wishlist ADD COLUMN IF NOT EXISTS quantity INTEGER DEFAULT 1;
-
-  -- Block public Supabase API access (backend uses direct Postgres, which bypasses RLS)
-  ALTER TABLE user_manual_sales ENABLE ROW LEVEL SECURITY;
-  ALTER TABLE user_wishlist ENABLE ROW LEVEL SECURITY;
-`).catch(err => console.warn('Could not ensure database tables:', err.message));
-
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
@@ -57,6 +33,15 @@ async function userDataVersion() {
       (SELECT count(*)::text || ':' || COALESCE(max(updated_at)::text, '') || ':' || COALESCE(sum(normal_count + foil_count), 0)::text FROM user_collection) AS collection,
       (SELECT count(*)::text || ':' || COALESCE(max(updated_at)::text, '') || ':' || COALESCE(sum(sale_total), 0)::text FROM user_manual_sales) AS sales,
       (SELECT count(*)::text || ':' || COALESCE(max(created_at)::text, '') || ':' || COALESCE(sum(quantity), 0)::text FROM user_wishlist) AS wishlist
+  `);
+  return JSON.stringify(r.rows[0]);
+}
+
+async function decksVersion() {
+  const r = await pool.query(`
+    SELECT
+      (SELECT count(*)::text || ':' || COALESCE(max(updated_at)::text, '') || ':' || COALESCE(bool_or(favorite)::text, '') FROM decks) AS decks,
+      (SELECT count(*)::text || ':' || COALESCE(max(updated_at)::text, '') || ':' || COALESCE(sum(normal_count + foil_count), 0)::text FROM user_collection) AS collection
   `);
   return JSON.stringify(r.rows[0]);
 }
@@ -104,7 +89,11 @@ async function cached(key, ttlMs, loader, versionFn) {
 
 // Call after any write to collection / manual sales / wishlist
 function invalidateUserData() {
-  for (const key of ['collection', 'wishlist', 'manualSales', 'publicSale']) responseCache.delete(key);
+  for (const key of ['collection', 'wishlist', 'manualSales', 'publicSale', 'decks']) responseCache.delete(key);
+}
+
+function invalidateDecks() {
+  responseCache.delete('decks');
 }
 
 // Call after card catalog sync (cards changed => everything derived from them is stale)
@@ -407,6 +396,57 @@ app.post('/api/cards/custom', async (req, res) => {
   }
 });
 
+// GET /api/bootstrap - Single startup payload to avoid parallel cold-start fan-out
+app.get('/api/bootstrap', async (req, res) => {
+  const isGuest = req.user && req.user.role === 'guest';
+  try {
+    const cardsPromise = cached('cards:all', CARDS_TTL_MS, async () => {
+      const r = await pool.query('SELECT * FROM cards ORDER BY name ASC');
+      return r.rows;
+    }, cardsVersion);
+
+    if (isGuest) {
+      const cards = await cardsPromise;
+      return res.json({ cards, collection: [], manualSales: {}, wishlist: [] });
+    }
+
+    const [cards, collection, manualSales, wishlist] = await Promise.all([
+      cardsPromise,
+      cached('collection', USER_DATA_TTL_MS, async () => {
+        const result = await pool.query(`
+          SELECT c.*, uc.normal_count, uc.foil_count 
+          FROM cards c
+          INNER JOIN user_collection uc ON c.id = uc.card_id
+          WHERE uc.normal_count > 0 OR uc.foil_count > 0
+        `);
+        return result.rows;
+      }, userDataVersion),
+      cached('manualSales', USER_DATA_TTL_MS, async () => {
+        const result = await pool.query('SELECT card_id, on_sale, sale_total, featured FROM user_manual_sales');
+        const m = {};
+        result.rows.forEach(r => {
+          m[r.card_id] = { onSale: r.on_sale, saleTotal: r.sale_total, featured: Boolean(r.featured) };
+        });
+        return m;
+      }, userDataVersion),
+      cached('wishlist', USER_DATA_TTL_MS, async () => {
+        const result = await pool.query(`
+          SELECT c.*, COALESCE(w.quantity, 1) as quantity, w.notes, w.created_at as desired_at
+          FROM user_wishlist w
+          JOIN cards c ON w.card_id = c.id
+          ORDER BY w.created_at DESC
+        `);
+        return result.rows;
+      }, userDataVersion)
+    ]);
+
+    res.json({ cards, collection, manualSales, wishlist });
+  } catch (err) {
+    console.error('Error in /api/bootstrap:', err);
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+
 // GET /api/tags
 app.get('/api/tags', async (req, res) => {
   try {
@@ -704,23 +744,31 @@ app.post('/api/sales/manual/batch', async (req, res) => {
     const existingCardsRes = await client.query('SELECT id FROM cards WHERE id = ANY($1)', [ids]);
     const validCardIdSet = new Set(existingCardsRes.rows.map(r => r.id));
 
-    let upsertedCount = 0;
+    const cardIds = [];
+    const onSales = [];
+    const saleTotals = [];
+    const featureds = [];
     for (const [card_id, data] of rawEntries) {
       if (!validCardIdSet.has(card_id)) continue;
-      const onSale = Boolean(data.onSale ?? data.on_sale);
-      const saleTotal = Math.max(1, parseInt(data.saleTotal ?? data.sale_total) || 1);
-      const isFeatured = Boolean(data.featured);
+      cardIds.push(card_id);
+      onSales.push(Boolean(data.onSale ?? data.on_sale));
+      saleTotals.push(Math.max(1, parseInt(data.saleTotal ?? data.sale_total) || 1));
+      featureds.push(Boolean(data.featured));
+    }
+
+    if (cardIds.length > 0) {
       await client.query(`
         INSERT INTO user_manual_sales (card_id, on_sale, sale_total, featured, updated_at)
-        VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP)
+        SELECT * FROM unnest($1::varchar[], $2::boolean[], $3::int[], $4::boolean[]),
+          LATERAL (SELECT CURRENT_TIMESTAMP AS updated_at) t
         ON CONFLICT (card_id) DO UPDATE SET
           on_sale = EXCLUDED.on_sale,
           sale_total = EXCLUDED.sale_total,
           featured = EXCLUDED.featured,
           updated_at = CURRENT_TIMESTAMP
-      `, [card_id, onSale, saleTotal, isFeatured]);
-      upsertedCount++;
+      `, [cardIds, onSales, saleTotals, featureds]);
     }
+    const upsertedCount = cardIds.length;
     await client.query('COMMIT');
     invalidateUserData();
     res.json({ success: true, count: upsertedCount });
@@ -966,7 +1014,8 @@ app.get('/api/decks', async (req, res) => {
     return res.json([]);
   }
   try {
-    const result = await pool.query(`
+    const rows = await cached('decks', USER_DATA_TTL_MS, async () => {
+      const result = await pool.query(`
       SELECT d.*, 
              l.image_url as legend_image,
              l.name as legend_name,
@@ -1082,7 +1131,9 @@ app.get('/api/decks', async (req, res) => {
       LEFT JOIN cards c ON d.champion_id = c.id
       ORDER BY COALESCE(d.favorite, false) DESC, COALESCE(d.position, 0) ASC, d.created_at DESC
     `);
-    res.json(result.rows);
+      return result.rows;
+    }, decksVersion);
+    res.json(rows);
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Internal Server Error' });
@@ -1142,14 +1193,22 @@ app.post('/api/decks', async (req, res) => {
       deckId = insertRes.rows[0].id;
     }
     
-    for (const card of cards) {
+    if (Array.isArray(cards) && cards.length > 0) {
       await client.query(
-        'INSERT INTO deck_cards (deck_id, card_id, section, quantity) VALUES ($1, $2, $3, $4)',
-        [deckId, card.card_id, card.section, card.quantity]
+        `INSERT INTO deck_cards (deck_id, card_id, section, quantity)
+         SELECT $1::uuid, u.card_id, u.section, u.quantity
+         FROM unnest($2::varchar[], $3::varchar[], $4::int[]) AS u(card_id, section, quantity)`,
+        [
+          deckId,
+          cards.map(c => c.card_id),
+          cards.map(c => c.section),
+          cards.map(c => c.quantity)
+        ]
       );
     }
     
     await client.query('COMMIT');
+    invalidateDecks();
     res.json({ success: true, id: deckId });
   } catch (err) {
     await client.query('ROLLBACK');
@@ -1168,6 +1227,7 @@ app.delete('/api/decks/:id', async (req, res) => {
   try {
     const { id } = req.params;
     await pool.query('DELETE FROM decks WHERE id = $1', [id]);
+    invalidateDecks();
     res.json({ success: true });
   } catch (err) {
     console.error(err);
@@ -1183,7 +1243,8 @@ app.post('/api/decks/:id/favorite', async (req, res) => {
   const { id } = req.params;
   const { favorite } = req.body;
   try {
-    await pool.query('UPDATE decks SET favorite = $1 WHERE id = $2', [favorite, id]);
+    await pool.query('UPDATE decks SET favorite = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2', [favorite, id]);
+    invalidateDecks();
     res.json({ success: true });
   } catch (err) {
     console.error(err);
@@ -1205,9 +1266,10 @@ app.post('/api/decks/reorder', async (req, res) => {
   try {
     await client.query('BEGIN');
     for (let i = 0; i < deckIds.length; i++) {
-      await client.query('UPDATE decks SET position = $1 WHERE id = $2', [i, deckIds[i]]);
+      await client.query('UPDATE decks SET position = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2', [i, deckIds[i]]);
     }
     await client.query('COMMIT');
+    invalidateDecks();
     res.json({ success: true });
   } catch (err) {
     await client.query('ROLLBACK');

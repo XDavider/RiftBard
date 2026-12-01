@@ -44,7 +44,9 @@ async function runSchema(client) {
 export async function syncCards(isStandalone = false) {
   const client = await pool.connect();
   try {
-    await runSchema(client);
+    if (isStandalone) {
+      await runSchema(client);
+    }
 
     console.log('Fetching card catalog from RiftHunt bulk API...');
     const response = await fetch('https://api.rifthunt.com/bulk/cards', {

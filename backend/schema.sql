@@ -56,6 +56,14 @@ CREATE TABLE IF NOT EXISTS user_manual_sales (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Tabla de Lista de Deseos (Wishlist)
+CREATE TABLE IF NOT EXISTS user_wishlist (
+    card_id VARCHAR(255) PRIMARY KEY REFERENCES cards(id) ON UPDATE CASCADE ON DELETE CASCADE,
+    quantity INTEGER DEFAULT 1,
+    notes TEXT DEFAULT '',
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
 -- ========================================================
 -- ROW LEVEL SECURITY (RLS) FOR SUPABASE / POSTGREST
 -- ========================================================
