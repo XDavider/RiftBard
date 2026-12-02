@@ -747,7 +747,7 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
                     <span>{comm.name}</span>
                     <span className="opacity-70">({comm.member_count})</span>
                   </button>
-                  {comm.my_role !== 'owner' && (
+                  {comm.my_role !== 'owner' && comm.slug !== 'riftbound-a-coruna' && comm.name?.toLowerCase() !== 'riftbound a coruña' && (
                     <button
                       type="button"
                       title="Salir de la comunidad"
