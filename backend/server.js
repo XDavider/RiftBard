@@ -43,6 +43,7 @@ function ensurePasswordResetTable() {
       );
       CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_user_id
         ON password_reset_tokens (user_id);
+      ALTER TABLE public.password_reset_tokens ENABLE ROW LEVEL SECURITY;
     `).catch((err) => {
       passwordResetSchemaPromise = null;
       console.warn('Could not ensure password_reset_tokens table:', err.message);
