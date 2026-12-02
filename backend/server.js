@@ -28,30 +28,6 @@ async function cardsVersion() {
   return r.rows[0].v;
 }
 
-let passwordResetSchemaPromise = null;
-function ensurePasswordResetTable() {
-  if (!passwordResetSchemaPromise) {
-    passwordResetSchemaPromise = pool.query(`
-      CREATE TABLE IF NOT EXISTS password_reset_tokens (
-        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        token_hash TEXT NOT NULL,
-        created_by UUID REFERENCES users(id) ON DELETE SET NULL,
-        expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
-        used_at TIMESTAMP WITH TIME ZONE,
-        created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
-      );
-      CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_user_id
-        ON password_reset_tokens (user_id);
-      ALTER TABLE public.password_reset_tokens ENABLE ROW LEVEL SECURITY;
-    `).catch((err) => {
-      passwordResetSchemaPromise = null;
-      console.warn('Could not ensure password_reset_tokens table:', err.message);
-    });
-  }
-  return passwordResetSchemaPromise;
-}
-
 const RESET_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function generateResetCode() {
   const bytes = crypto.randomBytes(8);
@@ -522,7 +498,6 @@ app.post('/api/auth/reset-password', async (req, res) => {
 
   const client = await pool.connect();
   try {
-    await ensurePasswordResetTable();
     await client.query('BEGIN');
 
     const userRes = await client.query(
@@ -761,7 +736,6 @@ app.post('/api/admin/users/:identifier/reset-token', async (req, res) => {
 
   const client = await pool.connect();
   try {
-    await ensurePasswordResetTable();
     await client.query('BEGIN');
 
     const userRes = await client.query(
