@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Users, Search, Sparkles, Tag, BookmarkCheck, Copy, Check, Plus,
-  KeyRound, ExternalLink, MapPin, UserCheck, LogOut, Save, RefreshCw, ArrowRightLeft
+  KeyRound, ExternalLink, MapPin, UserCheck, LogOut, Save, RefreshCw, ArrowRightLeft,
+  Trash2, Ticket
 } from 'lucide-react';
 
 export default function CommunityMarketView({ apiUrl, allCards = [], userRole, currentUsername }) {
@@ -22,7 +23,16 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
   const [newCommDesc, setNewCommDesc] = useState('');
   const [commActionMsg, setCommActionMsg] = useState('');
   const [commActionErr, setCommActionErr] = useState('');
-  const [copiedCodeId, setCopiedCodeId] = useState(null);
+  const [joiningCoruna, setJoiningCoruna] = useState(false);
+
+  // Admin one-time registration invites
+  const [showAdminInvites, setShowAdminInvites] = useState(false);
+  const [invitesList, setInvitesList] = useState([]);
+  const [loadingInvites, setLoadingInvites] = useState(false);
+  const [newInviteLabel, setNewInviteLabel] = useState('');
+  const [creatingInvite, setCreatingInvite] = useState(false);
+  const [inviteErr, setInviteErr] = useState('');
+  const [copiedInviteId, setCopiedInviteId] = useState(null);
 
   // Card tracker state
   const [cardSearch, setCardSearch] = useState('');
@@ -74,7 +84,13 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
       const res = await fetch(`${apiUrl}/communities`, { headers: authHeaders() });
       if (res.ok) {
         const data = await res.json();
-        setCommunities(Array.isArray(data) ? data : []);
+        const list = Array.isArray(data) ? data : [];
+        setCommunities(list);
+        if (list.length === 1) {
+          setSelectedCommunityId(list[0].id);
+        } else if (list.length === 0) {
+          setSelectedCommunityId('');
+        }
       }
     } catch (err) {
       console.error('Error fetching communities:', err);
@@ -228,6 +244,85 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
       await fetchCommunities();
     } catch {
       setCommActionErr('Error de conexión');
+    }
+  };
+
+  const handleJoinCoruna = async () => {
+    setCommActionErr('');
+    setCommActionMsg('');
+    setJoiningCoruna(true);
+    try {
+      const res = await fetch(`${apiUrl}/communities/join-coruna`, {
+        method: 'POST',
+        headers: authHeaders()
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setCommActionErr(data.error || 'No se pudo unir a Riftbound A Coruña');
+        return;
+      }
+      setCommActionMsg(`Te has unido a "${data.community.name}"`);
+      await fetchCommunities();
+    } catch {
+      setCommActionErr('Error de conexión');
+    } finally {
+      setJoiningCoruna(false);
+    }
+  };
+
+  const fetchInvites = async () => {
+    if (!isAdmin) return;
+    setLoadingInvites(true);
+    setInviteErr('');
+    try {
+      const res = await fetch(`${apiUrl}/admin/invites`, { headers: authHeaders() });
+      if (res.ok) {
+        const data = await res.json();
+        setInvitesList(Array.isArray(data) ? data : []);
+      }
+    } catch {
+      setInviteErr('No se pudieron cargar las invitaciones');
+    } finally {
+      setLoadingInvites(false);
+    }
+  };
+
+  const handleCreateInvite = async (e) => {
+    e.preventDefault();
+    if (!newInviteLabel.trim()) return;
+    setCreatingInvite(true);
+    setInviteErr('');
+    try {
+      const res = await fetch(`${apiUrl}/admin/invites`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ label: newInviteLabel.trim() })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setInviteErr(data.error || 'No se pudo generar la invitación');
+        return;
+      }
+      setNewInviteLabel('');
+      await fetchInvites();
+    } catch {
+      setInviteErr('Error de conexión');
+    } finally {
+      setCreatingInvite(false);
+    }
+  };
+
+  const handleDeleteInvite = async (id) => {
+    try {
+      const res = await fetch(`${apiUrl}/admin/invites/${id}`, {
+        method: 'DELETE',
+        headers: authHeaders()
+      });
+      if (res.ok) {
+        setInvitesList((prev) => prev.filter((item) => item.id !== id));
+      }
+    } catch {
+      setInviteErr('No se pudo eliminar la invitación');
     }
   };
 
@@ -412,9 +507,29 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !showAdminInvites;
+                    setShowAdminInvites(next);
+                    setShowJoinBox(false);
+                    setShowCreateBox(false);
+                    if (next) fetchInvites();
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border flex items-center gap-1.5 cursor-pointer ${
+                    showAdminInvites
+                      ? 'bg-[#FFFBEB] dark:bg-amber-950/50 border-[#B45309] text-[#92400E] dark:text-amber-300'
+                      : 'border-[#FDE68A] dark:border-amber-700/60 bg-subtle hover:bg-line text-ink-primary'
+                  }`}
+                >
+                  <Ticket size={13} className="text-[#B45309]" />
+                  <span>Invitaciones (Admin)</span>
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => { setShowJoinBox(!showJoinBox); setShowCreateBox(false); setCommActionErr(''); }}
+                onClick={() => { setShowJoinBox(!showJoinBox); setShowCreateBox(false); setShowAdminInvites(false); setCommActionErr(''); }}
                 className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-line bg-subtle hover:bg-line text-ink-primary flex items-center gap-1.5 cursor-pointer"
               >
                 <KeyRound size={13} className="text-[#B45309]" />
@@ -422,7 +537,7 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
               </button>
               <button
                 type="button"
-                onClick={() => { setShowCreateBox(!showCreateBox); setShowJoinBox(false); setCommActionErr(''); }}
+                onClick={() => { setShowCreateBox(!showCreateBox); setShowJoinBox(false); setShowAdminInvites(false); setCommActionErr(''); }}
                 className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#B45309] hover:bg-[#92400E] text-white flex items-center gap-1.5 cursor-pointer"
               >
                 <Plus size={13} />
@@ -490,22 +605,132 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
             </form>
           )}
 
-          {/* Community Filter Pills */}
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setSelectedCommunityId('')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${selectedCommunityId === ''
-                  ? 'bg-[#B45309] text-white'
-                  : 'bg-subtle border border-line text-ink-secondary hover:text-ink-primary'
-                }`}
-            >
-              Todas ({communities.length})
-            </button>
-            {loadingCommunities ? (
-              <span className="text-xs text-ink-muted">Cargando comunidades...</span>
-            ) : (
-              communities.map((comm) => (
+          {showAdminInvites && isAdmin && (
+            <div className="p-3.5 rounded-xl bg-subtle border border-[#FDE68A] dark:border-amber-700/60 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-ink-primary">
+                    Invitaciones de registro (1 solo uso)
+                  </h3>
+                  <p className="text-[11px] text-ink-secondary">
+                    El nombre que indiques se guardará en el campo <code className="font-mono">informacion</code> del usuario al registrarse.
+                  </p>
+                </div>
+              </div>
+              <form onSubmit={handleCreateInvite} className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={newInviteLabel}
+                  onChange={(e) => setNewInviteLabel(e.target.value)}
+                  placeholder="Nombre para identificarle (ej. JAVIER ZAPA)"
+                  className="flex-1 px-3 py-2 rounded-lg bg-surface border border-line text-sm text-ink-primary outline-none focus:border-[#B45309]"
+                  required
+                />
+                <button
+                  type="submit"
+                  disabled={creatingInvite}
+                  className="px-4 py-2 rounded-lg text-xs font-semibold bg-[#B45309] text-white hover:bg-[#92400E] cursor-pointer disabled:opacity-50 shrink-0"
+                >
+                  {creatingInvite ? 'Generando...' : 'Generar invitación'}
+                </button>
+              </form>
+              {inviteErr && <p className="text-xs font-medium text-[#B91C1C]">{inviteErr}</p>}
+              {loadingInvites ? (
+                <p className="text-xs text-ink-muted">Cargando invitaciones...</p>
+              ) : invitesList.length === 0 ? (
+                <p className="text-xs text-ink-muted">No hay invitaciones generadas todavía.</p>
+              ) : (
+                <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
+                  {invitesList.map((inv) => {
+                    const isUsed = Boolean(inv.used_at);
+                    return (
+                      <div
+                        key={inv.id}
+                        className={`px-3 py-2 rounded-lg border flex flex-wrap items-center justify-between gap-2 text-xs ${
+                          isUsed
+                            ? 'bg-surface/50 border-line opacity-70'
+                            : 'bg-surface border-[#FDE68A] dark:border-amber-700/50'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <span className="font-bold text-ink-primary">{inv.label}</span>
+                          <span className="mx-2 font-mono font-semibold text-[#B45309]">{inv.code}</span>
+                          {isUsed ? (
+                            <span className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                              Usado por @{inv.used_by_username || 'usuario'}
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-ink-muted">Disponible</span>
+                          )}
+                        </div>
+                        {!isUsed && (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard.writeText(inv.code);
+                                setCopiedInviteId(inv.id);
+                                setTimeout(() => setCopiedInviteId(null), 1800);
+                              }}
+                              className="px-2 py-1 rounded border border-line bg-subtle hover:bg-line text-ink-primary flex items-center gap-1 cursor-pointer"
+                            >
+                              {copiedInviteId === inv.id ? <Check size={11} className="text-emerald-600" /> : <Copy size={11} />}
+                              <span>{copiedInviteId === inv.id ? 'Copiado' : 'Copiar'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              title="Eliminar invitación"
+                              onClick={() => handleDeleteInvite(inv.id)}
+                              className="p-1 rounded border border-line hover:border-red-400 text-ink-muted hover:text-red-600 cursor-pointer"
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Community Filter Pills / Empty State */}
+          {loadingCommunities ? (
+            <div className="text-xs text-ink-muted">Cargando comunidades...</div>
+          ) : communities.length === 0 ? (
+            <div className="p-4 rounded-xl bg-[#FFFBEB] dark:bg-amber-950/30 border border-[#FDE68A] dark:border-amber-700/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-ink-primary">Aún no perteneces a ninguna comunidad</h3>
+                <p className="text-xs text-ink-secondary mt-0.5">
+                  Únete con un clic a la comunidad local para ver cartas a la venta, wishlists y matches.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={joiningCoruna}
+                onClick={handleJoinCoruna}
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-[#B45309] hover:bg-[#92400E] text-white flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+              >
+                <MapPin size={14} />
+                <span>{joiningCoruna ? 'Uniéndote...' : 'Unirse a Riftbound A Coruña'}</span>
+              </button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              {communities.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedCommunityId('')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${selectedCommunityId === ''
+                      ? 'bg-[#B45309] text-white'
+                      : 'bg-subtle border border-line text-ink-secondary hover:text-ink-primary'
+                    }`}
+                >
+                  Todas ({communities.length})
+                </button>
+              )}
+              {communities.map((comm) => (
                 <div
                   key={comm.id}
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${selectedCommunityId === comm.id
@@ -522,18 +747,6 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
                     <span>{comm.name}</span>
                     <span className="opacity-70">({comm.member_count})</span>
                   </button>
-                  <button
-                    type="button"
-                    title={`Copiar código: ${comm.invite_code}`}
-                    onClick={() => {
-                      navigator.clipboard.writeText(comm.invite_code);
-                      setCopiedCodeId(comm.id);
-                      setTimeout(() => setCopiedCodeId(null), 1800);
-                    }}
-                    className="p-0.5 rounded hover:bg-surface/80 cursor-pointer text-ink-muted hover:text-ink-primary"
-                  >
-                    {copiedCodeId === comm.id ? <Check size={11} className="text-emerald-600" /> : <Copy size={11} />}
-                  </button>
                   {comm.my_role !== 'owner' && (
                     <button
                       type="button"
@@ -545,9 +758,9 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
                     </button>
                   )}
                 </div>
-              ))
-            )}
-          </div>
+              ))}
+            </div>
+          )}
         </section>
 
         {/* Sub-Navigation Tabs */}

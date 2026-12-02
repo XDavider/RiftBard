@@ -58,6 +58,7 @@ async function userDataVersion(userId) {
 async function marketVersion() {
   const r = await pool.query(`
     SELECT
+      (SELECT count(*)::text || ':' || COALESCE(max(updated_at)::text, '') FROM users) AS users,
       (SELECT count(*)::text || ':' || COALESCE(max(joined_at)::text, '') FROM community_members) AS members,
       (SELECT count(*)::text || ':' || COALESCE(max(updated_at)::text, '') || ':' || COALESCE(sum(normal_count + foil_count), 0)::text FROM user_collection) AS cols,
       (SELECT count(*)::text || ':' || COALESCE(max(updated_at)::text, '') || ':' || COALESCE(sum(sale_total), 0)::text FROM user_manual_sales) AS sales,
@@ -121,6 +122,12 @@ function invalidateUserData(userId) {
   if (!userId) return;
   for (const prefix of ['collection', 'wishlist', 'manualSales', 'publicSale', 'decks']) {
     responseCache.delete(`${prefix}:${userId}`);
+  }
+}
+
+function invalidateMarketCache() {
+  for (const k of responseCache.keys()) {
+    if (k.startsWith('market:')) responseCache.delete(k);
   }
 }
 
@@ -305,7 +312,7 @@ function verifyToken(token) {
   }
 }
 
-// POST /api/auth/register (Invite-only registration tied to a local community)
+// POST /api/auth/register (One-time invite-only registration; does not auto-join a community)
 app.post('/api/auth/register', async (req, res) => {
   const ip = getClientIp(req);
   const rateLimit = checkLoginRateLimit(ip);
@@ -337,7 +344,7 @@ app.post('/api/auth/register', async (req, res) => {
   if (!cleanInvite) {
     return res.status(400).json({
       success: false,
-      error: 'El código de invitación de comunidad es obligatorio.'
+      error: 'El código de invitación es obligatorio.'
     });
   }
 
@@ -345,16 +352,16 @@ app.post('/api/auth/register', async (req, res) => {
   try {
     await client.query('BEGIN');
 
-    const commRes = await client.query(
-      'SELECT id, name, slug, city FROM communities WHERE UPPER(invite_code) = UPPER($1) LIMIT 1',
+    const inviteRes = await client.query(
+      'SELECT id, code, label, used_at FROM registration_invites WHERE UPPER(code) = UPPER($1) LIMIT 1 FOR UPDATE',
       [cleanInvite]
     );
-    if (commRes.rows.length === 0) {
+    if (inviteRes.rows.length === 0 || inviteRes.rows[0].used_at !== null) {
       await client.query('ROLLBACK');
       recordLoginFailure(ip);
-      return res.status(403).json({ success: false, error: 'Código de invitación inválido.' });
+      return res.status(403).json({ success: false, error: 'Código de invitación inválido o ya utilizado.' });
     }
-    const community = commRes.rows[0];
+    const invite = inviteRes.rows[0];
 
     const existingUser = await client.query(
       'SELECT 1 FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1',
@@ -367,21 +374,23 @@ app.post('/api/auth/register', async (req, res) => {
 
     const passwordHash = hashPassword(cleanPassword);
     const userRes = await client.query(
-      `INSERT INTO users (username, display_name, password_hash, role, discord_handle)
-       VALUES ($1, $2, $3, 'user', $4)
+      `INSERT INTO users (username, display_name, password_hash, role, discord_handle, informacion)
+       VALUES ($1, $2, $3, 'user', $4, $5)
        RETURNING id, username, display_name, role, discord_handle`,
-      [cleanUsername, cleanDisplay, passwordHash, String(discord_handle || '').trim()]
+      [cleanUsername, cleanDisplay, passwordHash, String(discord_handle || '').trim(), invite.label]
     );
     const newUser = userRes.rows[0];
 
     await client.query(
-      `INSERT INTO community_members (community_id, user_id, role)
-       VALUES ($1, $2, 'member')`,
-      [community.id, newUser.id]
+      `UPDATE registration_invites
+       SET used_by = $1, used_at = CURRENT_TIMESTAMP
+       WHERE id = $2`,
+      [newUser.id, invite.id]
     );
 
     await client.query('COMMIT');
     clearLoginAttempts(ip);
+    invalidateMarketCache();
 
     const token = generateToken({
       userId: newUser.id,
@@ -395,8 +404,7 @@ app.post('/api/auth/register', async (req, res) => {
       userId: newUser.id,
       role: newUser.role,
       username: newUser.username,
-      displayName: newUser.display_name,
-      community
+      displayName: newUser.display_name
     });
   } catch (err) {
     await client.query('ROLLBACK');
@@ -675,6 +683,7 @@ app.patch('/api/me', async (req, res) => {
       ]
     );
     invalidateUserData(req.user.userId);
+    invalidateMarketCache();
     res.json(r.rows[0]);
   } catch (err) {
     console.error('Error updating profile:', err);
@@ -782,6 +791,72 @@ app.post('/api/admin/users/:identifier/reset-token', async (req, res) => {
     res.status(500).json({ success: false, error: 'Error interno al generar el código de recuperación.' });
   } finally {
     client.release();
+  }
+});
+
+// GET /api/admin/invites - List one-time registration invites (Admin only)
+app.get('/api/admin/invites', async (req, res) => {
+  if (!isAdminUser(req.user)) {
+    return res.status(403).json({ success: false, error: 'Solo el administrador puede ver las invitaciones.' });
+  }
+  try {
+    const r = await pool.query(`
+      SELECT ri.id, ri.code, ri.label, ri.created_at, ri.used_at,
+             u.username AS used_by_username, u.display_name AS used_by_display_name
+      FROM registration_invites ri
+      LEFT JOIN users u ON u.id = ri.used_by
+      ORDER BY ri.used_at IS NOT NULL ASC, ri.created_at DESC
+      LIMIT 100
+    `);
+    res.json(r.rows);
+  } catch (err) {
+    console.error('Error listing invites:', err);
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+
+// POST /api/admin/invites - Generate a one-time registration invite (Admin only)
+app.post('/api/admin/invites', async (req, res) => {
+  if (!isAdminUser(req.user)) {
+    return res.status(403).json({ success: false, error: 'Solo el administrador puede generar invitaciones.' });
+  }
+  const cleanLabel = String(req.body?.label || '').trim();
+  if (!cleanLabel) {
+    return res.status(400).json({ success: false, error: 'Indica un nombre para la invitación (ej. JAVIER ZAPA).' });
+  }
+
+  try {
+    const code = generateResetCode();
+    const r = await pool.query(
+      `INSERT INTO registration_invites (code, label, created_by)
+       VALUES ($1, $2, $3)
+       RETURNING id, code, label, created_at, used_at`,
+      [code, cleanLabel, req.user.userId]
+    );
+    res.status(201).json({ success: true, invite: r.rows[0] });
+  } catch (err) {
+    console.error('Error creating invite:', err);
+    res.status(500).json({ success: false, error: 'Error interno al generar la invitación.' });
+  }
+});
+
+// DELETE /api/admin/invites/:id - Revoke an unused registration invite (Admin only)
+app.delete('/api/admin/invites/:id', async (req, res) => {
+  if (!isAdminUser(req.user)) {
+    return res.status(403).json({ success: false, error: 'Solo el administrador puede eliminar invitaciones.' });
+  }
+  try {
+    const r = await pool.query(
+      'DELETE FROM registration_invites WHERE id = $1 AND used_at IS NULL RETURNING id',
+      [req.params.id]
+    );
+    if (r.rows.length === 0) {
+      return res.status(404).json({ success: false, error: 'Invitación no encontrada o ya utilizada.' });
+    }
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Error deleting invite:', err);
+    res.status(500).json({ success: false, error: 'Error interno al eliminar la invitación.' });
   }
 });
 
@@ -1991,9 +2066,40 @@ app.post('/api/communities/join', async (req, res) => {
        ON CONFLICT (community_id, user_id) DO NOTHING`,
       [community.id, userId]
     );
+    invalidateMarketCache();
     res.json({ success: true, community });
   } catch (err) {
     console.error('Error joining community:', err);
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+
+// POST /api/communities/join-coruna - Quick-join Riftbound A Coruña community
+app.post('/api/communities/join-coruna', async (req, res) => {
+  if (req.user && req.user.role === 'guest') {
+    return res.status(403).json({ error: 'Acción no permitida en modo invitado' });
+  }
+  const userId = req.user.userId;
+  try {
+    const commRes = await pool.query(
+      `SELECT * FROM communities
+       WHERE slug = 'riftbound-a-coruna' OR LOWER(name) = LOWER('Riftbound A Coruña')
+       LIMIT 1`
+    );
+    if (commRes.rows.length === 0) {
+      return res.status(404).json({ error: 'No se encontró la comunidad Riftbound A Coruña.' });
+    }
+    const community = commRes.rows[0];
+    await pool.query(
+      `INSERT INTO community_members (community_id, user_id, role)
+       VALUES ($1, $2, 'member')
+       ON CONFLICT (community_id, user_id) DO NOTHING`,
+      [community.id, userId]
+    );
+    invalidateMarketCache();
+    res.json({ success: true, community });
+  } catch (err) {
+    console.error('Error quick-joining Riftbound A Coruña:', err);
     res.status(500).json({ error: 'Internal Server Error' });
   }
 });
@@ -2010,6 +2116,7 @@ app.delete('/api/communities/:id/leave', async (req, res) => {
       'DELETE FROM community_members WHERE community_id = $1 AND user_id = $2',
       [id, userId]
     );
+    invalidateMarketCache();
     res.json({ success: true });
   } catch (err) {
     console.error('Error leaving community:', err);

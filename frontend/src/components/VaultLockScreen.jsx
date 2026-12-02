@@ -49,7 +49,7 @@ export default function VaultLockScreen({ apiUrl, API_URL, onUnlock, onUnlockSuc
     }
 
     if (authMode === 'register' && !inviteCode.trim()) {
-      setError('Necesitas un código de invitación de comunidad para registrarte');
+      setError('Necesitas un código de invitación de un uso para registrarte');
       triggerShake();
       return;
     }
@@ -258,7 +258,7 @@ export default function VaultLockScreen({ apiUrl, API_URL, onUnlock, onUnlockSuc
             <div className="space-y-1.5">
               <label className="text-xs font-semibold tracking-wider text-ink-secondary uppercase flex justify-between items-center px-0.5">
                 <span>Código de invitación</span>
-                <span className="text-[11px] text-[#B45309] font-medium">Comunidad local</span>
+                <span className="text-[11px] text-[#B45309] font-medium">Un solo uso</span>
               </label>
               <div className="relative flex items-center">
                 <KeyRound className="absolute left-3.5 w-4 h-4 text-ink-muted pointer-events-none" />
@@ -266,7 +266,7 @@ export default function VaultLockScreen({ apiUrl, API_URL, onUnlock, onUnlockSuc
                   type="text"
                   value={inviteCode}
                   onChange={(e) => setInviteCode(e.target.value)}
-                  placeholder="Ej. RB-CORUNA-2026"
+                  placeholder="Ej. RB-A7K2-9M4P"
                   disabled={loading || guestLoading}
                   className="w-full min-h-[42px] pl-10 pr-4 rounded-[10px] bg-surface border border-line hover:border-line-strong focus:border-[#B45309] focus:ring-2 focus:ring-[#B45309]/15 text-ink-primary placeholder-ink-muted text-base sm:text-sm transition-all outline-none font-mono uppercase"
                 />

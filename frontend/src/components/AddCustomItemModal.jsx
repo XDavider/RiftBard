@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Plus, Sparkles, Package, Loader2 } from 'lucide-react';
+import { X, Plus, Sparkles, Package, Loader2, Upload } from 'lucide-react';
 
 export const PREDEFINED_EXPANSIONS = [
   'Promotional Cards',
@@ -40,6 +40,29 @@ export default function AddCustomItemModal({ isOpen, onClose, API_URL, existingE
     setNormalCount(1);
     setFoilCount(0);
     setError('');
+  };
+
+  const handleCompressLocalImage = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        const maxW = 480;
+        const scale = img.width > maxW ? maxW / img.width : 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const compressed = canvas.toDataURL('image/webp', 0.78);
+        setImageUrl(compressed);
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
   };
 
   const resolvedExpansion =
@@ -180,15 +203,27 @@ export default function AddCustomItemModal({ isOpen, onClose, API_URL, existingE
             />
           </div>
 
-          {/* Image URL + Live Preview */}
-          <div className="space-y-1">
-            <label className="text-xs font-semibold text-ink-secondary block">URL de imagen (opcional)</label>
+          {/* Image URL + Compressed Upload + Live Preview */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-semibold text-ink-secondary block">Imagen (URL o subir comprimida)</label>
+              <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-subtle border border-line hover:border-[#B45309] text-[11px] font-semibold text-ink-primary cursor-pointer">
+                <Upload size={12} className="text-[#B45309]" />
+                <span>Subir y comprimir</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleCompressLocalImage}
+                  className="hidden"
+                />
+              </label>
+            </div>
             <div className="flex items-center gap-3">
               <input
-                type="url"
+                type="text"
                 value={imageUrl}
                 onChange={(e) => setImageUrl(e.target.value)}
-                placeholder="https://..."
+                placeholder="https://... o sube una imagen arriba"
                 className="flex-1 min-h-[44px] bg-app border border-line rounded-[10px] px-3 text-sm text-ink-primary focus:outline-none focus:border-[#B45309]"
               />
               {imageUrl && (
