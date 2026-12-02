@@ -39,6 +39,7 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
   const [selectedCard, setSelectedCard] = useState(null);
   const [cardMarket, setCardMarket] = useState(null);
   const [loadingCardMarket, setLoadingCardMarket] = useState(false);
+  const cardResultsRef = useRef(null);
 
   // Matches state
   const [matches, setMatches] = useState({ toBuy: [], toSell: [] });
@@ -195,10 +196,15 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
     }
   }, [subTab, selectedCommunityId]);
 
-  const loadCardMarket = async (card, commId = selectedCommunityId) => {
+  const loadCardMarket = async (card, commId = selectedCommunityId, scrollToResults = false) => {
     if (!card || isGuest) return;
     setSelectedCard(card);
     setLoadingCardMarket(true);
+    if (scrollToResults) {
+      requestAnimationFrame(() => {
+        cardResultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+    }
     try {
       const q = commId ? `?communityId=${encodeURIComponent(commId)}` : '';
       const res = await fetch(`${apiUrl}/market/card/${encodeURIComponent(card.id)}${q}`, { headers: authHeaders() });
@@ -820,7 +826,7 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
                   <button
                     key={c.id}
                     type="button"
-                    onClick={() => loadCardMarket(c)}
+                    onClick={() => loadCardMarket(c, selectedCommunityId, true)}
                     className={`w-full py-2 px-2.5 flex items-center gap-3 text-left rounded-lg transition-colors cursor-pointer ${selectedCard?.id === c.id ? 'bg-[#FFFBEB] dark:bg-amber-950/40' : 'hover:bg-subtle'
                       }`}
                   >
@@ -839,7 +845,7 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
             </div>
 
             {/* Right: Market Results for Selected Card */}
-            <div className="lg:col-span-7 bg-surface border border-line rounded-2xl p-4 sm:p-5">
+            <div ref={cardResultsRef} className="lg:col-span-7 bg-surface border border-line rounded-2xl p-4 sm:p-5">
               {!selectedCard ? (
                 <div className="h-full min-h-[260px] flex flex-col items-center justify-center text-center text-ink-muted gap-2">
                   <Sparkles className="w-8 h-8 text-[#B45309]/60" />

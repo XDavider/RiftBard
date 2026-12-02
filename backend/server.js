@@ -1692,6 +1692,14 @@ async function buildPublicSalePayload(userRow) {
 // GET /api/public/sale (Legacy default -> XDavider) and /api/public/sale/:username (Per-user public showcase)
 async function handlePublicSale(req, res) {
   const targetUsername = (req.params.username || 'XDavider').trim();
+  if (targetUsername.toLowerCase() === 'pruebas') {
+    const authHeader = req.headers['authorization'];
+    const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+    const viewer = verifyToken(token);
+    if (!isAdminUser(viewer)) {
+      return res.status(404).json({ error: 'Perfil público no encontrado' });
+    }
+  }
   try {
     const userRes = await pool.query(
       'SELECT id, username, display_name, discord_handle, contact_notes, is_public, auto_sell_surplus, keep_foil_priority FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1',
@@ -2032,16 +2040,21 @@ app.get('/api/communities', async (req, res) => {
     return res.json([]);
   }
   const userId = req.user.userId;
+  const viewerIsAdmin = isAdminUser(req.user);
   try {
     const result = await pool.query(`
       SELECT c.id, c.name, c.slug, c.description, c.city, c.invite_code, c.created_at,
              cm.role AS my_role, cm.joined_at,
-             (SELECT count(*)::int FROM community_members m WHERE m.community_id = c.id) AS member_count
+             (SELECT count(*)::int
+              FROM community_members m
+              JOIN users mu ON mu.id = m.user_id
+              WHERE m.community_id = c.id
+                AND ($2::boolean OR LOWER(mu.username) <> 'pruebas')) AS member_count
       FROM communities c
       JOIN community_members cm ON cm.community_id = c.id
       WHERE cm.user_id = $1
       ORDER BY cm.joined_at ASC
-    `, [userId]);
+    `, [userId, viewerIsAdmin]);
     res.json(result.rows);
   } catch (err) {
     console.error('Error fetching communities:', err);
@@ -2178,7 +2191,7 @@ app.delete('/api/communities/:id/leave', async (req, res) => {
 });
 
 // Helper: peers who share at least one community with `userId` (optionally filtered by `communityId`)
-async function getSharedCommunityPeers(userId, communityId = null) {
+async function getSharedCommunityPeers(userId, communityId = null, viewerIsAdmin = false) {
   const r = await pool.query(`
     SELECT u.id, u.username, u.display_name, u.discord_handle, u.contact_notes, u.is_public,
            u.auto_sell_surplus, u.keep_foil_priority,
@@ -2190,9 +2203,10 @@ async function getSharedCommunityPeers(userId, communityId = null) {
     WHERE cm1.user_id = $1
       AND cm2.user_id <> $1
       AND ($2::uuid IS NULL OR cm1.community_id = $2::uuid)
+      AND ($3::boolean OR LOWER(u.username) <> 'pruebas')
     GROUP BY u.id, u.username, u.display_name, u.discord_handle, u.contact_notes, u.is_public, u.auto_sell_surplus, u.keep_foil_priority
     ORDER BY u.display_name ASC
-  `, [userId, communityId || null]);
+  `, [userId, communityId || null, Boolean(viewerIsAdmin)]);
   return r.rows;
 }
 
@@ -2204,12 +2218,13 @@ app.get('/api/market/members', async (req, res) => {
   const userId = req.user.userId;
   const communityId = req.query.communityId || null;
   const forceCheck = req.query.refresh === '1';
+  const viewerIsAdmin = isAdminUser(req.user);
   try {
     const membersPayload = await cached(
-      `market:members:${userId}:${communityId || 'all'}`,
+      `market:members:${userId}:${communityId || 'all'}:${viewerIsAdmin ? 'admin' : 'user'}`,
       MARKET_TTL_MS,
       async () => {
-        const peers = await getSharedCommunityPeers(userId, communityId);
+        const peers = await getSharedCommunityPeers(userId, communityId, viewerIsAdmin);
         if (peers.length === 0) return [];
 
         const peerIds = peers.map(p => p.id);
@@ -2294,7 +2309,7 @@ app.get('/api/market/card/:cardId', async (req, res) => {
     }
     const card = cardRes.rows[0];
 
-    const peers = await getSharedCommunityPeers(userId, communityId);
+    const peers = await getSharedCommunityPeers(userId, communityId, isAdminUser(req.user));
     if (peers.length === 0) {
       return res.json({ card, sellers: [], buyers: [] });
     }
@@ -2380,13 +2395,14 @@ app.get('/api/market/matches', async (req, res) => {
   const userId = req.user.userId;
   const communityId = req.query.communityId || null;
   const forceCheck = req.query.refresh === '1';
+  const viewerIsAdmin = isAdminUser(req.user);
 
   try {
     const matchesPayload = await cached(
-      `market:matches:${userId}:${communityId || 'all'}`,
+      `market:matches:${userId}:${communityId || 'all'}:${viewerIsAdmin ? 'admin' : 'user'}`,
       MARKET_TTL_MS,
       async () => {
-        const peers = await getSharedCommunityPeers(userId, communityId);
+        const peers = await getSharedCommunityPeers(userId, communityId, viewerIsAdmin);
         if (peers.length === 0) {
           return { toBuy: [], toSell: [] };
         }
