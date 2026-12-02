@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Users, Search, Sparkles, Tag, BookmarkCheck, Copy, Check, Plus,
   KeyRound, ExternalLink, MapPin, UserCheck, LogOut, Save, RefreshCw, ArrowRightLeft
@@ -83,15 +83,31 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
     }
   };
 
-  const fetchMatches = async (commId = selectedCommunityId) => {
+  const matchesCacheRef = useRef({});
+  const membersCacheRef = useRef({});
+  const profileLoadedRef = useRef(false);
+  const CLIENT_MARKET_TTL_MS = 15000;
+
+  const fetchMatches = async (commId = selectedCommunityId, forceRefresh = false) => {
     if (isGuest) return;
+    const cacheKey = commId || 'all';
+    const cachedEntry = matchesCacheRef.current[cacheKey];
+    if (!forceRefresh && cachedEntry && (Date.now() - cachedEntry.at < CLIENT_MARKET_TTL_MS)) {
+      setMatches(cachedEntry.data);
+      return;
+    }
     setLoadingMatches(true);
     try {
-      const q = commId ? `?communityId=${encodeURIComponent(commId)}` : '';
-      const res = await fetch(`${apiUrl}/market/matches${q}`, { headers: authHeaders() });
+      const params = new URLSearchParams();
+      if (commId) params.set('communityId', commId);
+      if (forceRefresh) params.set('refresh', '1');
+      const qs = params.toString() ? `?${params.toString()}` : '';
+      const res = await fetch(`${apiUrl}/market/matches${qs}`, { headers: authHeaders() });
       if (res.ok) {
         const data = await res.json();
-        setMatches({ toBuy: data.toBuy || [], toSell: data.toSell || [] });
+        const normalized = { toBuy: data.toBuy || [], toSell: data.toSell || [] };
+        matchesCacheRef.current[cacheKey] = { at: Date.now(), data: normalized };
+        setMatches(normalized);
       }
     } catch (err) {
       console.error('Error fetching matches:', err);
@@ -100,15 +116,26 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
     }
   };
 
-  const fetchMembers = async (commId = selectedCommunityId) => {
+  const fetchMembers = async (commId = selectedCommunityId, forceRefresh = false) => {
     if (isGuest) return;
+    const cacheKey = commId || 'all';
+    const cachedEntry = membersCacheRef.current[cacheKey];
+    if (!forceRefresh && cachedEntry && (Date.now() - cachedEntry.at < CLIENT_MARKET_TTL_MS)) {
+      setMembers(cachedEntry.data);
+      return;
+    }
     setLoadingMembers(true);
     try {
-      const q = commId ? `?communityId=${encodeURIComponent(commId)}` : '';
-      const res = await fetch(`${apiUrl}/market/members${q}`, { headers: authHeaders() });
+      const params = new URLSearchParams();
+      if (commId) params.set('communityId', commId);
+      if (forceRefresh) params.set('refresh', '1');
+      const qs = params.toString() ? `?${params.toString()}` : '';
+      const res = await fetch(`${apiUrl}/market/members${qs}`, { headers: authHeaders() });
       if (res.ok) {
         const data = await res.json();
-        setMembers(Array.isArray(data) ? data : []);
+        const normalized = Array.isArray(data) ? data : [];
+        membersCacheRef.current[cacheKey] = { at: Date.now(), data: normalized };
+        setMembers(normalized);
       }
     } catch (err) {
       console.error('Error fetching members:', err);
@@ -123,6 +150,7 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
       const res = await fetch(`${apiUrl}/me`, { headers: authHeaders() });
       if (res.ok) {
         const data = await res.json();
+        profileLoadedRef.current = true;
         setProfile({
           displayName: data.displayName || '',
           discordHandle: data.discordHandle || '',
@@ -138,7 +166,6 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
   useEffect(() => {
     if (!isGuest) {
       fetchCommunities();
-      fetchProfile();
     }
   }, [isGuest]);
 
@@ -146,6 +173,7 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
     if (isGuest) return;
     if (subTab === 'matches') fetchMatches(selectedCommunityId);
     if (subTab === 'members') fetchMembers(selectedCommunityId);
+    if (subTab === 'profile' && !profileLoadedRef.current) fetchProfile();
     if (subTab === 'tracker' && selectedCard) {
       loadCardMarket(selectedCard, selectedCommunityId);
     }
@@ -715,7 +743,7 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
             <div className="flex justify-end">
               <button
                 type="button"
-                onClick={() => fetchMatches(selectedCommunityId)}
+                onClick={() => fetchMatches(selectedCommunityId, true)}
                 disabled={loadingMatches}
                 className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-line bg-surface hover:bg-subtle text-ink-primary flex items-center gap-1.5 cursor-pointer"
               >

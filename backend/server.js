@@ -17,27 +17,15 @@ const __dirname = path.dirname(__filename);
 //    detects changes made elsewhere. It runs at most once every VERSION_CHECK_MS per key.
 const CARDS_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days (static until a new expansion / sync)
 const USER_DATA_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days (invalidated on every write)
+const MARKET_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days (backed by lightweight version check)
 const VERSION_CHECK_MS = 30 * 1000;
+const MARKET_VERSION_CHECK_MS = 10 * 1000;
 const responseCache = new Map(); // key -> { expires, promise, version, checkedAt }
 
 // Lightweight fingerprints of the underlying data
 async function cardsVersion() {
   const r = await pool.query('SELECT count(*)::text AS v FROM cards');
   return r.rows[0].v;
-}
-
-let salePrefsSchemaPromise = null;
-function ensureSalePreferencesColumns() {
-  if (!salePrefsSchemaPromise) {
-    salePrefsSchemaPromise = pool.query(`
-      ALTER TABLE users ADD COLUMN IF NOT EXISTS auto_sell_surplus BOOLEAN NOT NULL DEFAULT false;
-      ALTER TABLE users ADD COLUMN IF NOT EXISTS keep_foil_priority BOOLEAN NOT NULL DEFAULT true;
-    `).catch((err) => {
-      salePrefsSchemaPromise = null;
-      console.warn('Could not ensure sale preference columns on users:', err.message);
-    });
-  }
-  return salePrefsSchemaPromise;
 }
 
 let passwordResetSchemaPromise = null;
@@ -79,7 +67,6 @@ function hashResetCode(code) {
 }
 
 async function userDataVersion(userId) {
-  await ensureSalePreferencesColumns();
   const r = await pool.query(`
     SELECT
       (SELECT count(*) FROM cards)::text AS cards,
@@ -88,6 +75,17 @@ async function userDataVersion(userId) {
       (SELECT count(*)::text || ':' || COALESCE(max(created_at)::text, '') || ':' || COALESCE(sum(quantity), 0)::text FROM user_wishlist WHERE user_id = $1) AS wishlist,
       (SELECT COALESCE(auto_sell_surplus::text, 'false') || ':' || COALESCE(keep_foil_priority::text, 'true') FROM users WHERE id = $1) AS prefs
   `, [userId]);
+  return JSON.stringify(r.rows[0]);
+}
+
+async function marketVersion() {
+  const r = await pool.query(`
+    SELECT
+      (SELECT count(*)::text || ':' || COALESCE(max(joined_at)::text, '') FROM community_members) AS members,
+      (SELECT count(*)::text || ':' || COALESCE(max(updated_at)::text, '') || ':' || COALESCE(sum(normal_count + foil_count), 0)::text FROM user_collection) AS cols,
+      (SELECT count(*)::text || ':' || COALESCE(max(updated_at)::text, '') || ':' || COALESCE(sum(sale_total), 0)::text FROM user_manual_sales) AS sales,
+      (SELECT count(*)::text || ':' || COALESCE(max(created_at)::text, '') || ':' || COALESCE(sum(quantity), 0)::text FROM user_wishlist) AS wish
+  `);
   return JSON.stringify(r.rows[0]);
 }
 
@@ -109,12 +107,12 @@ async function safeVersion(versionFn) {
   }
 }
 
-async function cached(key, ttlMs, loader, versionFn) {
+async function cached(key, ttlMs, loader, versionFn, versionCheckMs = VERSION_CHECK_MS, forceCheck = false) {
   const now = Date.now();
   const hit = responseCache.get(key);
 
   if (hit && hit.expires > now) {
-    if (!versionFn || now - hit.checkedAt < VERSION_CHECK_MS) return hit.promise;
+    if (!versionFn || (!forceCheck && now - hit.checkedAt < versionCheckMs)) return hit.promise;
     try {
       const current = await versionFn();
       if (current === hit.version) {
@@ -152,6 +150,10 @@ function invalidateUserData(userId) {
 function invalidateDecks(userId) {
   if (!userId) return;
   responseCache.delete(`decks:${userId}`);
+  const prefix = `deck:${userId}:`;
+  for (const k of responseCache.keys()) {
+    if (k.startsWith(prefix)) responseCache.delete(k);
+  }
 }
 
 // Call after card catalog sync (cards changed => everything derived from them is stale)
@@ -644,7 +646,6 @@ app.get('/api/me', async (req, res) => {
     return res.json({ role: 'guest', username: 'Invitado', displayName: 'Invitado' });
   }
   try {
-    await ensureSalePreferencesColumns();
     const r = await pool.query(
       'SELECT id, username, display_name, role, discord_handle, contact_notes, is_public, auto_sell_surplus, keep_foil_priority, created_at FROM users WHERE id = $1',
       [req.user.userId]
@@ -676,7 +677,6 @@ app.patch('/api/me', async (req, res) => {
   }
   const { display_name, discord_handle, contact_notes, is_public, auto_sell_surplus, keep_foil_priority } = req.body || {};
   try {
-    await ensureSalePreferencesColumns();
     const r = await pool.query(
       `UPDATE users
        SET display_name = COALESCE($1, display_name),
@@ -819,10 +819,10 @@ const handleSyncCards = async (req, res) => {
     console.log('Received card synchronization request from client...');
     const result = await syncCards(false);
     invalidateAllCache();
-    res.json({ 
-      success: true, 
+    res.json({
+      success: true,
       message: `¡Base de datos sincronizada con éxito con RiftHunt! (${result.count} cartas)`,
-      count: result.count 
+      count: result.count
     });
   } catch (err) {
     console.error('Error during card sync:', err);
@@ -907,19 +907,37 @@ app.post('/api/cards/custom', async (req, res) => {
 // GET /api/bootstrap - Single startup payload to avoid parallel cold-start fan-out
 app.get('/api/bootstrap', async (req, res) => {
   const isGuest = req.user && req.user.role === 'guest';
+  const authUser = {
+    userId: req.user?.userId || null,
+    username: req.user?.username || 'Invitado',
+    role: req.user?.role || 'user'
+  };
   try {
-    const cardsPromise = cached('cards:all', CARDS_TTL_MS, async () => {
-      const r = await pool.query('SELECT * FROM cards ORDER BY name ASC');
-      return r.rows;
-    }, cardsVersion);
+    const currentCardsVersion = await cached('cards:version', CARDS_TTL_MS, cardsVersion, cardsVersion);
+    const clientCardsVersion = typeof req.query.cardsVersion === 'string' ? req.query.cardsVersion : '';
+    const skipCards = Boolean(clientCardsVersion && clientCardsVersion === currentCardsVersion);
+
+    const cardsPromise = skipCards
+      ? Promise.resolve(null)
+      : cached('cards:all', CARDS_TTL_MS, async () => {
+        const r = await pool.query('SELECT * FROM cards ORDER BY name ASC');
+        return r.rows;
+      }, cardsVersion);
 
     if (isGuest) {
       const cards = await cardsPromise;
-      return res.json({ cards, collection: [], manualSales: {}, wishlist: [] });
+      return res.json({
+        user: authUser,
+        cards,
+        cardsCached: skipCards,
+        cardsVersion: currentCardsVersion,
+        collection: [],
+        manualSales: {},
+        wishlist: []
+      });
     }
 
     const userId = req.user.userId;
-    await ensureSalePreferencesColumns();
     const versionFn = () => userDataVersion(userId);
     const [cards, collection, manualSales, wishlist, prefsRow] = await Promise.all([
       cardsPromise,
@@ -962,7 +980,16 @@ app.get('/api/bootstrap', async (req, res) => {
       keepFoilPriority: userPrefs.keep_foil_priority !== false
     };
 
-    res.json({ cards, collection, manualSales, wishlist, saleSettings });
+    res.json({
+      user: authUser,
+      cards,
+      cardsCached: skipCards,
+      cardsVersion: currentCardsVersion,
+      collection,
+      manualSales,
+      wishlist,
+      saleSettings
+    });
   } catch (err) {
     console.error('Error in /api/bootstrap:', err);
     res.status(500).json({ error: 'Internal Server Error' });
@@ -998,6 +1025,7 @@ app.get('/api/cards', async (req, res) => {
         const r = await pool.query('SELECT * FROM cards ORDER BY name ASC');
         return r.rows;
       }, cardsVersion);
+      res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=3600');
       return res.json(allCards);
     }
 
@@ -1090,7 +1118,7 @@ app.get('/api/collection', async (req, res) => {
 // POST /api/collection/update
 app.post('/api/collection/update', async (req, res) => {
   const { card_id, normal_count, foil_count } = req.body;
-  
+
   if (!card_id) {
     return res.status(400).json({ error: 'card_id is required' });
   }
@@ -1148,11 +1176,11 @@ app.post('/api/collection/batch', async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    
+
     for (const item of items) {
       const { card_id, normal_count, foil_count } = item;
       if (!card_id) continue;
-      
+
       let finalNormal = normal_count || 0;
       let finalFoil = foil_count || 0;
 
@@ -1177,7 +1205,7 @@ app.post('/api/collection/batch', async (req, res) => {
       `;
       await client.query(query, [userId, card_id, finalNormal, finalFoil]);
     }
-    
+
     await client.query('COMMIT');
     invalidateUserData(userId);
     res.json({ success: true, count: items.length });
@@ -1562,7 +1590,6 @@ async function buildPublicSalePayload(userRow) {
 async function handlePublicSale(req, res) {
   const targetUsername = (req.params.username || 'XDavider').trim();
   try {
-    await ensureSalePreferencesColumns();
     const userRes = await pool.query(
       'SELECT id, username, display_name, discord_handle, contact_notes, is_public, auto_sell_surplus, keep_foil_priority FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1',
       [targetUsername]
@@ -1730,20 +1757,25 @@ app.get('/api/decks/:id', async (req, res) => {
   const userId = req.user.userId;
   try {
     const { id } = req.params;
-    const deckRes = await pool.query('SELECT * FROM decks WHERE id = $1 AND user_id = $2', [id, userId]);
-    if (deckRes.rows.length === 0) return res.status(404).json({ error: 'Deck not found' });
-    
-    const cardsRes = await pool.query(`
-      SELECT dc.*, c.name, c.set_name, c.card_type, c.energy_cost, c.element, c.rarity, c.image_url, c.card_code 
-      FROM deck_cards dc
-      JOIN cards c ON dc.card_id = c.id
-      WHERE dc.deck_id = $1
-    `, [id]);
-    
-    res.json({
-      ...deckRes.rows[0],
-      cards: cardsRes.rows
-    });
+    const payload = await cached(`deck:${userId}:${id}`, USER_DATA_TTL_MS, async () => {
+      const deckRes = await pool.query('SELECT * FROM decks WHERE id = $1 AND user_id = $2', [id, userId]);
+      if (deckRes.rows.length === 0) return null;
+
+      const cardsRes = await pool.query(`
+        SELECT dc.*, c.name, c.set_name, c.card_type, c.energy_cost, c.element, c.rarity, c.image_url, c.card_code 
+        FROM deck_cards dc
+        JOIN cards c ON dc.card_id = c.id
+        WHERE dc.deck_id = $1
+      `, [id]);
+
+      return {
+        ...deckRes.rows[0],
+        cards: cardsRes.rows
+      };
+    }, () => decksVersion(userId));
+
+    if (!payload) return res.status(404).json({ error: 'Deck not found' });
+    res.json(payload);
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Internal Server Error' });
@@ -1758,10 +1790,10 @@ app.post('/api/decks', async (req, res) => {
   const userId = req.user.userId;
   const { id, name, description, legend_id, champion_id, cards } = req.body;
   const client = await pool.connect();
-  
+
   try {
     await client.query('BEGIN');
-    
+
     let deckId = id;
     if (deckId) {
       const upd = await client.query(
@@ -1780,7 +1812,7 @@ app.post('/api/decks', async (req, res) => {
       );
       deckId = insertRes.rows[0].id;
     }
-    
+
     if (Array.isArray(cards) && cards.length > 0) {
       await client.query(
         `INSERT INTO deck_cards (deck_id, card_id, section, quantity)
@@ -1794,7 +1826,7 @@ app.post('/api/decks', async (req, res) => {
         ]
       );
     }
-    
+
     await client.query('COMMIT');
     invalidateDecks(userId);
     res.json({ success: true, id: deckId });
@@ -2012,7 +2044,6 @@ app.delete('/api/communities/:id/leave', async (req, res) => {
 
 // Helper: peers who share at least one community with `userId` (optionally filtered by `communityId`)
 async function getSharedCommunityPeers(userId, communityId = null) {
-  await ensureSalePreferencesColumns();
   const r = await pool.query(`
     SELECT u.id, u.username, u.display_name, u.discord_handle, u.contact_notes, u.is_public,
            u.auto_sell_surplus, u.keep_foil_priority,
@@ -2037,36 +2068,48 @@ app.get('/api/market/members', async (req, res) => {
   }
   const userId = req.user.userId;
   const communityId = req.query.communityId || null;
+  const forceCheck = req.query.refresh === '1';
   try {
-    const peers = await getSharedCommunityPeers(userId, communityId);
-    if (peers.length === 0) return res.json([]);
+    const membersPayload = await cached(
+      `market:members:${userId}:${communityId || 'all'}`,
+      MARKET_TTL_MS,
+      async () => {
+        const peers = await getSharedCommunityPeers(userId, communityId);
+        if (peers.length === 0) return [];
 
-    const peerIds = peers.map(p => p.id);
-    const [wishCounts, saleCounts] = await Promise.all([
-      pool.query(
-        'SELECT user_id, count(*)::int AS cnt FROM user_wishlist WHERE user_id = ANY($1::uuid[]) GROUP BY user_id',
-        [peerIds]
-      ),
-      pool.query(
-        'SELECT user_id, count(*)::int AS cnt FROM user_manual_sales WHERE user_id = ANY($1::uuid[]) AND on_sale = true AND sale_total > 0 GROUP BY user_id',
-        [peerIds]
-      )
-    ]);
+        const peerIds = peers.map(p => p.id);
+        const [wishCounts, saleCounts] = await Promise.all([
+          pool.query(
+            'SELECT user_id, count(*)::int AS cnt FROM user_wishlist WHERE user_id = ANY($1::uuid[]) GROUP BY user_id',
+            [peerIds]
+          ),
+          pool.query(
+            'SELECT user_id, count(*)::int AS cnt FROM user_manual_sales WHERE user_id = ANY($1::uuid[]) AND on_sale = true AND sale_total > 0 GROUP BY user_id',
+            [peerIds]
+          )
+        ]);
 
-    const wishMap = Object.fromEntries(wishCounts.rows.map(r => [r.user_id, r.cnt]));
-    const saleMap = Object.fromEntries(saleCounts.rows.map(r => [r.user_id, r.cnt]));
+        const wishMap = Object.fromEntries(wishCounts.rows.map(r => [r.user_id, r.cnt]));
+        const saleMap = Object.fromEntries(saleCounts.rows.map(r => [r.user_id, r.cnt]));
 
-    res.json(peers.map(p => ({
-      id: p.id,
-      username: p.username,
-      displayName: p.display_name,
-      discordHandle: p.discord_handle || '',
-      contactNotes: p.contact_notes || '',
-      isPublic: p.is_public,
-      sharedCommunities: p.shared_communities,
-      wishlistCount: wishMap[p.id] || 0,
-      manualSaleCount: saleMap[p.id] || 0
-    })));
+        return peers.map(p => ({
+          id: p.id,
+          username: p.username,
+          displayName: p.display_name,
+          discordHandle: p.discord_handle || '',
+          contactNotes: p.contact_notes || '',
+          isPublic: p.is_public,
+          sharedCommunities: p.shared_communities,
+          wishlistCount: wishMap[p.id] || 0,
+          manualSaleCount: saleMap[p.id] || 0
+        }));
+      },
+      marketVersion,
+      MARKET_VERSION_CHECK_MS,
+      forceCheck
+    );
+
+    res.json(membersPayload);
   } catch (err) {
     console.error('Error fetching market members:', err);
     res.status(500).json({ error: 'Internal Server Error' });
@@ -2174,129 +2217,141 @@ app.get('/api/market/matches', async (req, res) => {
   }
   const userId = req.user.userId;
   const communityId = req.query.communityId || null;
+  const forceCheck = req.query.refresh === '1';
 
   try {
-    const peers = await getSharedCommunityPeers(userId, communityId);
-    if (peers.length === 0) {
-      return res.json({ toBuy: [], toSell: [] });
-    }
-    const peerMap = new Map(peers.map(p => [p.id, p]));
-    const peerIds = peers.map(p => p.id);
-
-    // 1) TO BUY: Cards in MY wishlist that peers have on sale
-    const myWishRes = await pool.query(`
-      SELECT c.*, w.quantity AS wanted_qty, w.notes AS wanted_notes
-      FROM user_wishlist w
-      JOIN cards c ON c.id = w.card_id
-      WHERE w.user_id = $1
-    `, [userId]);
-
-    const toBuy = [];
-    if (myWishRes.rows.length > 0) {
-      const wantedIds = myWishRes.rows.map(r => r.id);
-      const [peerCols, peerManuals] = await Promise.all([
-        pool.query(
-          'SELECT user_id, card_id, normal_count, foil_count FROM user_collection WHERE user_id = ANY($1::uuid[]) AND card_id = ANY($2::varchar[]) AND (normal_count > 0 OR foil_count > 0)',
-          [peerIds, wantedIds]
-        ),
-        pool.query(
-          'SELECT user_id, card_id, on_sale, sale_total, featured FROM user_manual_sales WHERE user_id = ANY($1::uuid[]) AND card_id = ANY($2::varchar[])',
-          [peerIds, wantedIds]
-        )
-      ]);
-
-      const cardById = new Map(myWishRes.rows.map(r => [r.id, r]));
-      const manualByUserCard = new Map(
-        peerManuals.rows.map(r => [`${r.user_id}:${r.card_id}`, { onSale: r.on_sale, saleTotal: r.sale_total, featured: Boolean(r.featured) }])
-      );
-
-      for (const col of peerCols.rows) {
-        const peer = peerMap.get(col.user_id);
-        const card = cardById.get(col.card_id);
-        if (!peer || !card) continue;
-        const manual = manualByUserCard.get(`${col.user_id}:${col.card_id}`);
-        const { cardsOnSale } = computeUserSaleItems(
-          [{ ...card, normal_count: col.normal_count, foil_count: col.foil_count }],
-          manual ? { [card.id]: manual } : {},
-          { autoSellSurplus: Boolean(peer.auto_sell_surplus), keepFoilPriority: peer.keep_foil_priority !== false }
-        );
-        if (cardsOnSale.length > 0) {
-          const item = cardsOnSale[0];
-          toBuy.push({
-            card,
-            wantedQty: card.wanted_qty || 1,
-            wantedNotes: card.wanted_notes || '',
-            seller: {
-              userId: peer.id,
-              username: peer.username,
-              displayName: peer.display_name,
-              discordHandle: peer.discord_handle || '',
-              sharedCommunities: peer.shared_communities,
-              saleTotal: item.saleTotal,
-              saleNormal: item.saleNormal,
-              saleFoil: item.saleFoil,
-              isAuto: item.isAuto
-            }
-          });
+    const matchesPayload = await cached(
+      `market:matches:${userId}:${communityId || 'all'}`,
+      MARKET_TTL_MS,
+      async () => {
+        const peers = await getSharedCommunityPeers(userId, communityId);
+        if (peers.length === 0) {
+          return { toBuy: [], toSell: [] };
         }
-      }
-    }
+        const peerMap = new Map(peers.map(p => [p.id, p]));
+        const peerIds = peers.map(p => p.id);
 
-    // 2) TO SELL: Cards I have on sale that peers have in their wishlist
-    const [myCols, myManuals, myPrefsRes] = await Promise.all([
-      pool.query(`
-        SELECT c.*, uc.normal_count, uc.foil_count
-        FROM user_collection uc
-        JOIN cards c ON c.id = uc.card_id
-        WHERE uc.user_id = $1 AND (uc.normal_count > 0 OR uc.foil_count > 0)
-      `, [userId]),
-      pool.query(
-        'SELECT card_id, on_sale, sale_total, featured FROM user_manual_sales WHERE user_id = $1',
-        [userId]
-      ),
-      pool.query('SELECT auto_sell_surplus, keep_foil_priority FROM users WHERE id = $1', [userId])
-    ]);
+        // 1) TO BUY: Cards in MY wishlist that peers have on sale
+        const myWishRes = await pool.query(`
+          SELECT c.*, w.quantity AS wanted_qty, w.notes AS wanted_notes
+          FROM user_wishlist w
+          JOIN cards c ON c.id = w.card_id
+          WHERE w.user_id = $1
+        `, [userId]);
 
-    const myManualMap = {};
-    myManuals.rows.forEach(r => {
-      myManualMap[r.card_id] = { onSale: r.on_sale, saleTotal: r.sale_total, featured: Boolean(r.featured) };
-    });
-    const myPrefs = myPrefsRes.rows[0] || {};
-    const { cardsOnSale: mySaleItems } = computeUserSaleItems(myCols.rows, myManualMap, {
-      autoSellSurplus: Boolean(myPrefs.auto_sell_surplus),
-      keepFoilPriority: myPrefs.keep_foil_priority !== false
-    });
+        const toBuy = [];
+        if (myWishRes.rows.length > 0) {
+          const wantedIds = myWishRes.rows.map(r => r.id);
+          const [peerCols, peerManuals] = await Promise.all([
+            pool.query(
+              'SELECT user_id, card_id, normal_count, foil_count FROM user_collection WHERE user_id = ANY($1::uuid[]) AND card_id = ANY($2::varchar[]) AND (normal_count > 0 OR foil_count > 0)',
+              [peerIds, wantedIds]
+            ),
+            pool.query(
+              'SELECT user_id, card_id, on_sale, sale_total, featured FROM user_manual_sales WHERE user_id = ANY($1::uuid[]) AND card_id = ANY($2::varchar[])',
+              [peerIds, wantedIds]
+            )
+          ]);
 
-    const toSell = [];
-    if (mySaleItems.length > 0) {
-      const mySaleIds = mySaleItems.map(i => i.id);
-      const mySaleById = new Map(mySaleItems.map(i => [i.id, i]));
-      const peerWishRes = await pool.query(
-        'SELECT user_id, card_id, quantity, notes FROM user_wishlist WHERE user_id = ANY($1::uuid[]) AND card_id = ANY($2::varchar[])',
-        [peerIds, mySaleIds]
-      );
+          const cardById = new Map(myWishRes.rows.map(r => [r.id, r]));
+          const manualByUserCard = new Map(
+            peerManuals.rows.map(r => [`${r.user_id}:${r.card_id}`, { onSale: r.on_sale, saleTotal: r.sale_total, featured: Boolean(r.featured) }])
+          );
 
-      for (const w of peerWishRes.rows) {
-        const peer = peerMap.get(w.user_id);
-        const saleItem = mySaleById.get(w.card_id);
-        if (!peer || !saleItem) continue;
-        toSell.push({
-          card: saleItem,
-          mySaleTotal: saleItem.saleTotal,
-          buyer: {
-            userId: peer.id,
-            username: peer.username,
-            displayName: peer.display_name,
-            discordHandle: peer.discord_handle || '',
-            sharedCommunities: peer.shared_communities,
-            wantedQty: w.quantity || 1,
-            notes: w.notes || ''
+          for (const col of peerCols.rows) {
+            const peer = peerMap.get(col.user_id);
+            const card = cardById.get(col.card_id);
+            if (!peer || !card) continue;
+            const manual = manualByUserCard.get(`${col.user_id}:${col.card_id}`);
+            const { cardsOnSale } = computeUserSaleItems(
+              [{ ...card, normal_count: col.normal_count, foil_count: col.foil_count }],
+              manual ? { [card.id]: manual } : {},
+              { autoSellSurplus: Boolean(peer.auto_sell_surplus), keepFoilPriority: peer.keep_foil_priority !== false }
+            );
+            if (cardsOnSale.length > 0) {
+              const item = cardsOnSale[0];
+              toBuy.push({
+                card,
+                wantedQty: card.wanted_qty || 1,
+                wantedNotes: card.wanted_notes || '',
+                seller: {
+                  userId: peer.id,
+                  username: peer.username,
+                  displayName: peer.display_name,
+                  discordHandle: peer.discord_handle || '',
+                  sharedCommunities: peer.shared_communities,
+                  saleTotal: item.saleTotal,
+                  saleNormal: item.saleNormal,
+                  saleFoil: item.saleFoil,
+                  isAuto: item.isAuto
+                }
+              });
+            }
           }
-        });
-      }
-    }
+        }
 
-    res.json({ toBuy, toSell });
+        // 2) TO SELL: Cards I have on sale that peers have in their wishlist
+        const [myCols, myManuals, myPrefsRes] = await Promise.all([
+          pool.query(`
+            SELECT c.*, uc.normal_count, uc.foil_count
+            FROM user_collection uc
+            JOIN cards c ON c.id = uc.card_id
+            WHERE uc.user_id = $1 AND (uc.normal_count > 0 OR uc.foil_count > 0)
+          `, [userId]),
+          pool.query(
+            'SELECT card_id, on_sale, sale_total, featured FROM user_manual_sales WHERE user_id = $1',
+            [userId]
+          ),
+          pool.query('SELECT auto_sell_surplus, keep_foil_priority FROM users WHERE id = $1', [userId])
+        ]);
+
+        const myManualMap = {};
+        myManuals.rows.forEach(r => {
+          myManualMap[r.card_id] = { onSale: r.on_sale, saleTotal: r.sale_total, featured: Boolean(r.featured) };
+        });
+        const myPrefs = myPrefsRes.rows[0] || {};
+        const { cardsOnSale: mySaleItems } = computeUserSaleItems(myCols.rows, myManualMap, {
+          autoSellSurplus: Boolean(myPrefs.auto_sell_surplus),
+          keepFoilPriority: myPrefs.keep_foil_priority !== false
+        });
+
+        const toSell = [];
+        if (mySaleItems.length > 0) {
+          const mySaleIds = mySaleItems.map(i => i.id);
+          const mySaleById = new Map(mySaleItems.map(i => [i.id, i]));
+          const peerWishRes = await pool.query(
+            'SELECT user_id, card_id, quantity, notes FROM user_wishlist WHERE user_id = ANY($1::uuid[]) AND card_id = ANY($2::varchar[])',
+            [peerIds, mySaleIds]
+          );
+
+          for (const w of peerWishRes.rows) {
+            const peer = peerMap.get(w.user_id);
+            const saleItem = mySaleById.get(w.card_id);
+            if (!peer || !saleItem) continue;
+            toSell.push({
+              card: saleItem,
+              mySaleTotal: saleItem.saleTotal,
+              buyer: {
+                userId: peer.id,
+                username: peer.username,
+                displayName: peer.display_name,
+                discordHandle: peer.discord_handle || '',
+                sharedCommunities: peer.shared_communities,
+                wantedQty: w.quantity || 1,
+                notes: w.notes || ''
+              }
+            });
+          }
+        }
+
+        return { toBuy, toSell };
+      },
+      marketVersion,
+      MARKET_VERSION_CHECK_MS,
+      forceCheck
+    );
+
+    res.json(matchesPayload);
   } catch (err) {
     console.error('Error computing market matches:', err);
     res.status(500).json({ error: 'Internal Server Error' });

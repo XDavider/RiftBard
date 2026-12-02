@@ -835,6 +835,11 @@ function App() {
       if (!res.ok) throw new Error('Network response was not ok');
       const data = await res.json();
       setAllCards(data);
+      try {
+        localStorage.removeItem('riftbard_cards_cache');
+      } catch {
+        // ignore
+      }
     } catch (error) {
       console.error("Error fetching cards:", error);
     } finally {
@@ -887,41 +892,14 @@ function App() {
       return;
     }
 
-    const verifyAuth = async () => {
-      const token = localStorage.getItem('riftbard_vault_token') || sessionStorage.getItem('riftbard_vault_token');
-      if (!token) {
-        setIsAuthenticated(false);
-        setCheckingAuth(false);
-        return;
-      }
-
-      try {
-        const res = await fetch(`${API_URL}/auth/verify`, {
-          headers: { 'Authorization': `Bearer ${token}` }
-        });
-        if (res.ok) {
-          const data = await res.json();
-          setIsAuthenticated(true);
-          const currentRole = data.role || 'user';
-          setUserRole(currentRole);
-          if (data.username) {
-            setCurrentUsername(data.username);
-          }
-          if (currentRole === 'guest') {
-            sessionStorage.setItem('riftbard_user_role', 'guest');
-          }
-        } else {
-          handleLockVault();
-        }
-      } catch (err) {
-        console.warn("Backend unreachable during auth check, keeping locked:", err);
-        setIsAuthenticated(false);
-      } finally {
-        setCheckingAuth(false);
-      }
-    };
-
-    verifyAuth();
+    const token = localStorage.getItem('riftbard_vault_token') || sessionStorage.getItem('riftbard_vault_token');
+    if (!token) {
+      setIsAuthenticated(false);
+    } else {
+      // Token validity & user role/username are verified by /api/bootstrap (and 401 interceptor)
+      setIsAuthenticated(true);
+    }
+    setCheckingAuth(false);
 
     const handleVaultLockedEvent = () => handleLockVault();
     window.addEventListener('vault_locked', handleVaultLockedEvent);
@@ -983,12 +961,50 @@ function App() {
 
   const fetchBootstrap = async () => {
     try {
-      const res = await fetch(`${API_URL}/bootstrap`);
+      let cachedCardsPayload = null;
+      try {
+        const raw = localStorage.getItem('riftbard_cards_cache');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.version && Array.isArray(parsed.cards) && parsed.cards.length > 0) {
+            cachedCardsPayload = parsed;
+          }
+        }
+      } catch {
+        // ignore corrupted cache
+      }
+
+      const qs = cachedCardsPayload ? `?cardsVersion=${encodeURIComponent(cachedCardsPayload.version)}` : '';
+      const res = await fetch(`${API_URL}/bootstrap${qs}`);
       if (!res.ok) throw new Error('Network response was not ok');
       const data = await res.json();
 
-      const cardsList = Array.isArray(data.cards) ? data.cards : [];
+      if (data.user) {
+        const currentRole = data.user.role || 'user';
+        setUserRole(currentRole);
+        if (data.user.username) {
+          setCurrentUsername(data.user.username);
+        }
+        if (currentRole === 'guest') {
+          sessionStorage.setItem('riftbard_user_role', 'guest');
+        }
+      }
+
+      const cardsList = (data.cardsCached && cachedCardsPayload)
+        ? cachedCardsPayload.cards
+        : (Array.isArray(data.cards) ? data.cards : []);
       setAllCards(cardsList);
+
+      if (!data.cardsCached && data.cardsVersion && cardsList.length > 0) {
+        try {
+          localStorage.setItem('riftbard_cards_cache', JSON.stringify({
+            version: data.cardsVersion,
+            cards: cardsList
+          }));
+        } catch {
+          // ignore storage quota errors
+        }
+      }
 
       if (userRole === 'guest') {
         try {
