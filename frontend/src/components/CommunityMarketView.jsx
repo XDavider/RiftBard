@@ -1118,7 +1118,7 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
                           {m.displayName} <span className="text-xs text-ink-muted font-normal">@{m.username}</span>
                         </div>
                         <div className="text-xs text-ink-secondary">
-                          {m.sharedCommunities.join(', ')} · {m.manualSaleCount} especiales en venta · {m.wishlistCount} en wishlist
+                          {m.sharedCommunities.join(', ')} · {m.saleCount ?? m.manualSaleCount ?? 0} productos a la venta · {m.wishlistCount} en wishlist
                         </div>
                       </div>
                       <div className="flex items-center gap-2">

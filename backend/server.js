@@ -2213,31 +2213,58 @@ app.get('/api/market/members', async (req, res) => {
         if (peers.length === 0) return [];
 
         const peerIds = peers.map(p => p.id);
-        const [wishCounts, saleCounts] = await Promise.all([
+        const [wishCounts, peerCols, peerManuals] = await Promise.all([
           pool.query(
             'SELECT user_id, count(*)::int AS cnt FROM user_wishlist WHERE user_id = ANY($1::uuid[]) GROUP BY user_id',
             [peerIds]
           ),
           pool.query(
-            'SELECT user_id, count(*)::int AS cnt FROM user_manual_sales WHERE user_id = ANY($1::uuid[]) AND on_sale = true AND sale_total > 0 GROUP BY user_id',
+            `SELECT uc.user_id, c.id, c.rarity, c.card_type, c.set_name, uc.normal_count, uc.foil_count
+             FROM user_collection uc
+             JOIN cards c ON c.id = uc.card_id
+             WHERE uc.user_id = ANY($1::uuid[]) AND (uc.normal_count > 0 OR uc.foil_count > 0)`,
+            [peerIds]
+          ),
+          pool.query(
+            'SELECT user_id, card_id, on_sale, sale_total, featured FROM user_manual_sales WHERE user_id = ANY($1::uuid[])',
             [peerIds]
           )
         ]);
 
         const wishMap = Object.fromEntries(wishCounts.rows.map(r => [r.user_id, r.cnt]));
-        const saleMap = Object.fromEntries(saleCounts.rows.map(r => [r.user_id, r.cnt]));
+        const colsByUser = new Map();
+        for (const r of peerCols.rows) {
+          if (!colsByUser.has(r.user_id)) colsByUser.set(r.user_id, []);
+          colsByUser.get(r.user_id).push(r);
+        }
+        const manualsByUser = new Map();
+        for (const r of peerManuals.rows) {
+          if (!manualsByUser.has(r.user_id)) manualsByUser.set(r.user_id, {});
+          manualsByUser.get(r.user_id)[r.card_id] = {
+            onSale: r.on_sale,
+            saleTotal: r.sale_total,
+            featured: Boolean(r.featured)
+          };
+        }
 
-        return peers.map(p => ({
-          id: p.id,
-          username: p.username,
-          displayName: p.display_name,
-          discordHandle: p.discord_handle || '',
-          contactNotes: p.contact_notes || '',
-          isPublic: p.is_public,
-          sharedCommunities: p.shared_communities,
-          wishlistCount: wishMap[p.id] || 0,
-          manualSaleCount: saleMap[p.id] || 0
-        }));
+        return peers.map(p => {
+          const { cardsOnSale } = computeUserSaleItems(
+            colsByUser.get(p.id) || [],
+            manualsByUser.get(p.id) || {},
+            { autoSellSurplus: Boolean(p.auto_sell_surplus), keepFoilPriority: p.keep_foil_priority !== false }
+          );
+          return {
+            id: p.id,
+            username: p.username,
+            displayName: p.display_name,
+            discordHandle: p.discord_handle || '',
+            contactNotes: p.contact_notes || '',
+            isPublic: p.is_public,
+            sharedCommunities: p.shared_communities,
+            wishlistCount: wishMap[p.id] || 0,
+            saleCount: cardsOnSale.length
+          };
+        });
       },
       marketVersion,
       MARKET_VERSION_CHECK_MS,
