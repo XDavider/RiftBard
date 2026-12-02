@@ -173,7 +173,7 @@ const corsOptions = {
 };
 
 app.use(cors(corsOptions));
-app.use(express.json());
+app.use(express.json({ limit: '1mb' }));
 
 // URL normalization middleware for Vercel Serverless & proxies:
 // If Vercel rewrites without the '/api' prefix, prepend '/api' so all registered routes match seamlessly.
@@ -882,6 +882,59 @@ const handleSyncCards = async (req, res) => {
 
 app.post('/api/sync', handleSyncCards);
 app.post('/api/sync-cards', handleSyncCards);
+
+// POST /api/upload/custom-image - Upload compressed custom card/product image to Supabase Storage (Admin only)
+app.post('/api/upload/custom-image', async (req, res) => {
+  if (!isAdminUser(req.user)) {
+    return res.status(403).json({ success: false, error: 'Solo el administrador puede subir imágenes.' });
+  }
+  try {
+    const { dataUrl, filename = 'custom.webp' } = req.body || {};
+    const match = String(dataUrl || '').match(/^data:(image\/(?:webp|jpeg|png));base64,([A-Za-z0-9+/=]+)$/);
+    if (!match) {
+      return res.status(400).json({ success: false, error: 'Formato de imagen inválido. Usa WebP, JPEG o PNG.' });
+    }
+    const mimeType = match[1];
+    const buffer = Buffer.from(match[2], 'base64');
+    if (buffer.length > 512 * 1024) {
+      return res.status(400).json({ success: false, error: 'La imagen comprimida supera el límite de 512 KB.' });
+    }
+
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const supabaseUrl = (process.env.SUPABASE_URL || 'https://yzfdzunzhzbcoebmepvf.supabase.co').replace(/\/+$/, '');
+    if (!serviceKey) {
+      return res.json({ success: true, url: dataUrl, fallback: true });
+    }
+
+    const ext = mimeType === 'image/png' ? 'png' : mimeType === 'image/jpeg' ? 'jpg' : 'webp';
+    const safeBase = String(filename || 'custom').replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 40) || 'custom';
+    const objectPath = `${Date.now()}-${safeBase}.${ext}`;
+
+    const uploadRes = await fetch(`${supabaseUrl}/storage/v1/object/custom-cards/${objectPath}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${serviceKey}`,
+        apikey: serviceKey,
+        'Content-Type': mimeType,
+        'x-upsert': 'true',
+        'cache-control': 'max-age=31536000'
+      },
+      body: buffer
+    });
+
+    if (!uploadRes.ok) {
+      const errText = await uploadRes.text();
+      console.error('Supabase Storage upload failed:', uploadRes.status, errText);
+      return res.status(502).json({ success: false, error: 'Error al subir la imagen a Supabase Storage.' });
+    }
+
+    const publicUrl = `${supabaseUrl}/storage/v1/object/public/custom-cards/${objectPath}`;
+    res.json({ success: true, url: publicUrl, sizeBytes: buffer.length });
+  } catch (err) {
+    console.error('Error uploading custom image:', err);
+    res.status(500).json({ success: false, error: 'Error interno al procesar la imagen.' });
+  }
+});
 
 // POST /api/cards/custom - Add a custom card or non-card product (Admin only)
 app.post('/api/cards/custom', async (req, res) => {

@@ -26,6 +26,7 @@ export default function AddCustomItemModal({ isOpen, onClose, API_URL, existingE
   const [normalCount, setNormalCount] = useState(1);
   const [foilCount, setFoilCount] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
   const [error, setError] = useState('');
 
   if (!isOpen) return null;
@@ -45,19 +46,48 @@ export default function AddCustomItemModal({ isOpen, onClose, API_URL, existingE
   const handleCompressLocalImage = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setUploadingImage(true);
+    setError('');
     const reader = new FileReader();
     reader.onload = (ev) => {
       const img = new Image();
-      img.onload = () => {
-        const maxW = 480;
-        const scale = img.width > maxW ? maxW / img.width : 1;
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        const compressed = canvas.toDataURL('image/webp', 0.78);
-        setImageUrl(compressed);
+      img.onload = async () => {
+        try {
+          const maxW = 480;
+          const scale = img.width > maxW ? maxW / img.width : 1;
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const compressed = canvas.toDataURL('image/webp', 0.75);
+
+          const token =
+            localStorage.getItem('riftbard_vault_token') ||
+            sessionStorage.getItem('riftbard_vault_token') ||
+            '';
+          const res = await fetch(`${API_URL}/upload/custom-image`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(token ? { Authorization: `Bearer ${token}` } : {})
+            },
+            body: JSON.stringify({ dataUrl: compressed, filename: file.name })
+          });
+          const data = await res.json();
+          if (!res.ok || !data.success) {
+            throw new Error(data.error || 'No se pudo subir la imagen.');
+          }
+          setImageUrl(data.url);
+        } catch (err) {
+          setError(err.message || 'Error al comprimir o subir la imagen.');
+        } finally {
+          setUploadingImage(false);
+        }
+      };
+      img.onerror = () => {
+        setError('No se pudo leer la imagen seleccionada.');
+        setUploadingImage(false);
       };
       img.src = ev.target.result;
     };
@@ -208,11 +238,12 @@ export default function AddCustomItemModal({ isOpen, onClose, API_URL, existingE
             <div className="flex items-center justify-between gap-2">
               <label className="text-xs font-semibold text-ink-secondary block">Imagen (URL o subir comprimida)</label>
               <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-subtle border border-line hover:border-[#B45309] text-[11px] font-semibold text-ink-primary cursor-pointer">
-                <Upload size={12} className="text-[#B45309]" />
-                <span>Subir y comprimir</span>
+                {uploadingImage ? <Loader2 size={12} className="animate-spin text-[#B45309]" /> : <Upload size={12} className="text-[#B45309]" />}
+                <span>{uploadingImage ? 'Subiendo...' : 'Subir y comprimir'}</span>
                 <input
                   type="file"
                   accept="image/*"
+                  disabled={uploadingImage}
                   onChange={handleCompressLocalImage}
                   className="hidden"
                 />
