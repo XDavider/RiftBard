@@ -2,13 +2,14 @@ import React, { useState } from 'react';
 import { X, Plus, Sparkles, Package, Loader2, Upload } from 'lucide-react';
 
 export const PREDEFINED_EXPANSIONS = [
-  'Promotional Cards',
-  'Productos',
-  'Origins: Proving Grounds',
-  'Vendetta',
-  'Unleashed',
+  'Origins',
+  'Proving Grounds',
   'Spiritforged',
-  'Radiance'
+  'Unleashed',
+  'Vendetta',
+  'Radiance',
+  'Promotional Cards',
+  'Productos'
 ];
 
 export default function AddCustomItemModal({ isOpen, onClose, API_URL, existingExpansions = [], onItemCreated }) {
@@ -119,29 +120,29 @@ export default function AddCustomItemModal({ isOpen, onClose, API_URL, existingE
       const payload =
         itemKind === 'product'
           ? {
-              name: name.trim(),
-              set_name: resolvedExpansion || 'Productos',
-              card_type: productType || 'Producto',
-              rarity: 'Promo',
-              element: 'Colorless',
-              energy_cost: null,
-              ability_text: abilityText.trim(),
-              image_url: imageUrl.trim(),
-              normal_count: Number(normalCount) || 0,
-              foil_count: 0
-            }
+            name: name.trim(),
+            set_name: resolvedExpansion || 'Productos',
+            card_type: productType || 'Producto',
+            rarity: 'Promo',
+            element: 'Colorless',
+            energy_cost: null,
+            ability_text: abilityText.trim(),
+            image_url: imageUrl.trim(),
+            normal_count: Number(normalCount) || 0,
+            foil_count: 0
+          }
           : {
-              name: name.trim(),
-              set_name: resolvedExpansion || 'Promotional Cards',
-              card_type: cardType,
-              rarity,
-              element,
-              energy_cost: energyCost === '' ? null : Number(energyCost),
-              ability_text: abilityText.trim(),
-              image_url: imageUrl.trim(),
-              normal_count: Number(normalCount) || 0,
-              foil_count: Number(foilCount) || 0
-            };
+            name: name.trim(),
+            set_name: resolvedExpansion || 'Promotional Cards',
+            card_type: cardType,
+            rarity,
+            element,
+            energy_cost: energyCost === '' ? null : Number(energyCost),
+            ability_text: abilityText.trim(),
+            image_url: imageUrl.trim(),
+            normal_count: Number(normalCount) || 0,
+            foil_count: Number(foilCount) || 0
+          };
 
       const res = await fetch(`${API_URL}/cards/custom`, {
         method: 'POST',
@@ -203,18 +204,16 @@ export default function AddCustomItemModal({ isOpen, onClose, API_URL, existingE
             <button
               type="button"
               onClick={() => setItemKind('card')}
-              className={`min-h-[40px] rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                itemKind === 'card' ? 'bg-[#B45309] text-white' : 'text-ink-secondary hover:text-ink-primary'
-              }`}
+              className={`min-h-[40px] rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${itemKind === 'card' ? 'bg-[#B45309] text-white' : 'text-ink-secondary hover:text-ink-primary'
+                }`}
             >
               <Sparkles size={14} /> Carta
             </button>
             <button
               type="button"
               onClick={() => setItemKind('product')}
-              className={`min-h-[40px] rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                itemKind === 'product' ? 'bg-[#B45309] text-white' : 'text-ink-secondary hover:text-ink-primary'
-              }`}
+              className={`min-h-[40px] rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${itemKind === 'product' ? 'bg-[#B45309] text-white' : 'text-ink-secondary hover:text-ink-primary'
+                }`}
             >
               <Package size={14} /> Producto
             </button>
