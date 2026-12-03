@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import {
   X, ChevronRight, ChevronLeft, Layers, Tag, BookmarkCheck,
-  BookOpen, Users, Sparkles, Check, HelpCircle
+  BookOpen, Users, Sparkles, Check, HelpCircle, Smartphone, Download
 } from 'lucide-react';
 
 export const TUTORIAL_STORAGE_KEY = 'riftbard_tutorial_completed_v1';
@@ -107,6 +107,68 @@ const TUTORIAL_STEPS = [
       'En "Buscador" comprueba qué miembros tienen en venta una carta concreta.',
       'En "Matches" verás coincidencias automáticas entre tu WishList y las ventas de tu comunidad, y en "Miembros" podrás guardar tu Discord.'
     ]
+  },
+  {
+    id: 'install',
+    title: 'Instala RiftBard como App',
+    badge: '6 · Instalar App',
+    icon: Smartphone,
+    accent: 'blue',
+    mainTab: 'cards',
+    viewMode: 'all',
+    target: null,
+    description:
+      'Lleva RiftBard en tu pantalla de inicio o escritorio para abrirla al instante sin barras del navegador, como una app nativa.',
+    tips: []
+  }
+];
+
+function detectInstallPlatform() {
+  if (typeof navigator === 'undefined') return 'pc';
+  const ua = navigator.userAgent || '';
+  const platform = navigator.platform || '';
+  const isIos = /iPad|iPhone|iPod/.test(ua) || (platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (isIos) return 'iphone';
+  if (/Android/i.test(ua)) return 'android';
+  if (/Mac/i.test(platform) || /Macintosh/i.test(ua)) return 'mac';
+  return 'pc';
+}
+
+const INSTALL_GUIDES = [
+  {
+    id: 'android',
+    label: 'Android',
+    steps: [
+      'En Chrome, pulsa el botón "Instalar RiftBard" de arriba (si aparece) o abre el menú ⋮ (arriba a la derecha).',
+      'Toca en "Instalar aplicación" o "Añadir a pantalla de inicio".',
+      'Confirma y aparecerá el icono de RiftBard junto a tus apps.'
+    ]
+  },
+  {
+    id: 'iphone',
+    label: 'iPhone / iPad',
+    steps: [
+      'Abre RiftBard en Safari (si estás en otro navegador, abre el enlace en Safari).',
+      'Pulsa el botón Compartir (cuadrado con flecha hacia arriba) en la barra inferior o superior.',
+      'Desliza hacia abajo, elige "Añadir a pantalla de inicio" y pulsa "Añadir".'
+    ]
+  },
+  {
+    id: 'pc',
+    label: 'PC',
+    steps: [
+      'En Chrome o Edge, pulsa el botón "Instalar RiftBard" de arriba o el icono de instalar a la derecha de la barra de direcciones.',
+      'Confirma en "Instalar" para abrirla en su propia ventana y crear un acceso directo en el escritorio.'
+    ]
+  },
+  {
+    id: 'mac',
+    label: 'Mac',
+    steps: [
+      'En Safari (macOS Sonoma o superior): ve al menú Archivo → "Añadir al Dock..." para tenerla como app en el Dock.',
+      'En Chrome o Edge: pulsa el icono de instalar en la barra de direcciones (o menú ⋮ → Guardar y compartir → Instalar página como aplicación).',
+      'También puedes arrastrar el enlace de la barra de direcciones al Escritorio para crear un acceso directo rápido.'
+    ]
   }
 ];
 
@@ -142,7 +204,44 @@ export default function TutorialModal({
   const [stepIndex, setStepIndex] = useState(0);
   const [targetRect, setTargetRect] = useState(null);
   const [cardPos, setCardPos] = useState(null);
+  const [installPrompt, setInstallPrompt] = useState(() => (typeof window !== 'undefined' ? window.__riftbardInstallPrompt : null));
+  const [isInstalled, setIsInstalled] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return window.matchMedia?.('(display-mode: standalone)').matches || window.navigator?.standalone === true;
+  });
+  const [installPlatform, setInstallPlatform] = useState(() => detectInstallPlatform());
   const cardRef = useRef(null);
+
+  useEffect(() => {
+    const onPrompt = () => setInstallPrompt(window.__riftbardInstallPrompt || null);
+    const onInstalled = () => {
+      setInstallPrompt(null);
+      setIsInstalled(true);
+    };
+    window.addEventListener('riftbard:installprompt', onPrompt);
+    window.addEventListener('riftbard:appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('riftbard:installprompt', onPrompt);
+      window.removeEventListener('riftbard:appinstalled', onInstalled);
+    };
+  }, []);
+
+  const handleInstallClick = useCallback(async () => {
+    const promptEvent = installPrompt || window.__riftbardInstallPrompt;
+    if (!promptEvent) return;
+    promptEvent.prompt();
+    try {
+      const choice = await promptEvent.userChoice;
+      if (choice?.outcome === 'accepted') {
+        setIsInstalled(true);
+      }
+    } catch {
+      // ignore prompt errors
+    } finally {
+      window.__riftbardInstallPrompt = null;
+      setInstallPrompt(null);
+    }
+  }, [installPrompt]);
 
   const currentStep = TUTORIAL_STEPS[stepIndex];
   const isFirst = stepIndex === 0;
@@ -368,15 +467,68 @@ export default function TutorialModal({
             {currentStep.description}
           </p>
 
-          {/* Tips list */}
-          <ul className="mt-4 space-y-2 bg-app border border-line rounded-xl p-3.5">
-            {currentStep.tips.map((tip, idx) => (
-              <li key={idx} className="flex items-start gap-2.5 text-xs sm:text-[13px] text-ink-secondary leading-snug">
-                <span className={`w-1.5 h-1.5 rounded-full mt-1.5 shrink-0 ${styles.dot}`} />
-                <span>{tip}</span>
-              </li>
-            ))}
-          </ul>
+          {/* Tips list or Install guide */}
+          {currentStep.id === 'install' ? (
+            <div className="mt-4 space-y-3">
+              {isInstalled ? (
+                <div className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-green-50 dark:bg-green-950/50 border border-green-200 dark:border-green-800 text-[#15803D] dark:text-green-300 text-xs sm:text-[13px] font-semibold">
+                  <Check size={16} className="shrink-0" />
+                  <span>¡Ya estás usando RiftBard como aplicación instalada!</span>
+                </div>
+              ) : installPrompt ? (
+                <button
+                  type="button"
+                  onClick={handleInstallClick}
+                  className="w-full min-h-[42px] px-4 py-2.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
+                >
+                  <Download size={16} />
+                  <span>Instalar RiftBard ahora</span>
+                </button>
+              ) : null}
+
+              <div className="bg-app border border-line rounded-xl p-3">
+                <div className="grid grid-cols-4 gap-1 bg-subtle p-1 rounded-lg mb-3">
+                  {INSTALL_GUIDES.map((g) => {
+                    const active = g.id === installPlatform;
+                    return (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() => setInstallPlatform(g.id)}
+                        className={`px-1.5 py-1.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer truncate ${
+                          active
+                            ? 'bg-surface text-ink-primary shadow-sm border border-line'
+                            : 'text-ink-secondary hover:text-ink-primary'
+                        }`}
+                      >
+                        {g.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <ol className="space-y-2">
+                  {(INSTALL_GUIDES.find((g) => g.id === installPlatform) || INSTALL_GUIDES[0]).steps.map((stepText, idx) => (
+                    <li key={idx} className="flex items-start gap-2.5 text-xs sm:text-[13px] text-ink-secondary leading-snug">
+                      <span className="w-4 h-4 rounded-full bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 text-[#1D4ED8] dark:text-blue-300 text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                        {idx + 1}
+                      </span>
+                      <span>{stepText}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            </div>
+          ) : (
+            <ul className="mt-4 space-y-2 bg-app border border-line rounded-xl p-3.5">
+              {currentStep.tips.map((tip, idx) => (
+                <li key={idx} className="flex items-start gap-2.5 text-xs sm:text-[13px] text-ink-secondary leading-snug">
+                  <span className={`w-1.5 h-1.5 rounded-full mt-1.5 shrink-0 ${styles.dot}`} />
+                  <span>{tip}</span>
+                </li>
+              ))}
+            </ul>
+          )}
 
           {/* Step dots */}
           <div className="mt-5 flex items-center justify-center gap-1.5">
