@@ -250,6 +250,17 @@ export default function PublicSaleView({ username = null, onExitPublicMode = nul
     githubUrl: 'https://github.com/XDavider'
   };
 
+  useEffect(() => {
+    const prevTitle = document.title;
+    const ownerLabel = owner?.displayName || owner?.username || username;
+    if (ownerLabel) {
+      document.title = `Cartas a la venta de ${ownerLabel} | RiftBard`;
+    }
+    return () => {
+      document.title = prevTitle;
+    };
+  }, [owner?.displayName, owner?.username, username]);
+
   // User custom order for featured and wishlist carousels (persisted in localStorage)
   const [featuredOrder, setFeaturedOrder] = useState(() => {
     try {

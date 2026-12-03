@@ -604,7 +604,12 @@ app.get('/api/auth/verify', (req, res) => {
 
 // Vault Auth Protection Middleware: intercepts all subsequent /api routes
 app.use((req, res, next) => {
-  if (req.path.startsWith('/api/auth') || req.path === '/api/health' || req.path.startsWith('/api/public')) {
+  if (
+    req.path.startsWith('/api/auth') ||
+    req.path === '/api/health' ||
+    req.path.startsWith('/api/public') ||
+    req.path.startsWith('/api/u/')
+  ) {
     return next();
   }
 
@@ -1724,6 +1729,112 @@ async function handlePublicSale(req, res) {
 
 app.get('/api/public/sale', handlePublicSale);
 app.get('/api/public/sale/:username', handlePublicSale);
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+// GET /u/:username (rewritten to /api/u/:username) - Dynamic Open Graph HTML for WhatsApp & social crawlers
+async function handlePublicSaleOg(req, res) {
+  const targetUsername = (req.params.username || '').trim();
+  const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+  const host = (req.headers['x-forwarded-host'] || req.headers.host || 'riftbard.vercel.app').split(',')[0].trim();
+  const origin = `${proto}://${host}`;
+
+  let ogTitle = "RiftBard - Caretaker's Vault | Bóveda & Mazos";
+  let ogDescription = 'Gestor completo de colección y constructor de mazos para Riftbound TCG. Explora el catálogo completo, sinergias y estadísticas.';
+  let canonicalUsername = targetUsername;
+
+  if (targetUsername && targetUsername.toLowerCase() !== 'pruebas') {
+    try {
+      const userRes = await pool.query(
+        'SELECT id, username, display_name, discord_handle, contact_notes, is_public, auto_sell_surplus, keep_foil_priority FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1',
+        [targetUsername]
+      );
+      if (userRes.rows.length > 0 && userRes.rows[0].is_public) {
+        const userRow = userRes.rows[0];
+        canonicalUsername = userRow.username;
+        const isMainOwner = userRow.username.toLowerCase() === 'xdavider';
+        const displayName = (isMainOwner && userRow.display_name === 'XDavider'
+          ? 'David Bermúdez'
+          : userRow.display_name) || userRow.username;
+
+        let statsText = '';
+        try {
+          const payload = await cached(
+            `publicSale:${userRow.id}`,
+            USER_DATA_TTL_MS,
+            () => buildPublicSalePayload(userRow),
+            () => userDataVersion(userRow.id)
+          );
+          const totalCopies = payload?.stats?.totalCopies || 0;
+          const uniqueCards = payload?.stats?.uniqueCards || 0;
+          if (totalCopies > 0) {
+            statsText = ` Explora ${totalCopies} ${totalCopies === 1 ? 'carta' : 'cartas'} (${uniqueCards} ${uniqueCards === 1 ? 'única' : 'únicas'}) disponibles para compra o cambio.`;
+          }
+        } catch {
+          // Non-fatal: still render user-specific OG title/description
+        }
+
+        ogTitle = `Cartas a la venta de ${displayName} | RiftBard`;
+        ogDescription = `Catálogo público de cartas a la venta de ${displayName} (@${userRow.username}) en RiftBard.${statsText}`;
+      }
+    } catch (err) {
+      console.error('Error building public sale OG tags:', err);
+    }
+  }
+
+  const pageUrl = `${origin}/u/${encodeURIComponent(canonicalUsername)}`;
+  const imageUrl = `${origin}/riftbard-og.png`;
+  const safeTitle = escapeHtml(ogTitle);
+  const safeDesc = escapeHtml(ogDescription);
+  const safeUrl = escapeHtml(pageUrl);
+  const safeImage = escapeHtml(imageUrl);
+
+  const html = `<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>${safeTitle}</title>
+    <meta name="description" content="${safeDesc}" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="${safeUrl}" />
+    <meta property="og:site_name" content="RiftBard" />
+    <meta property="og:title" content="${safeTitle}" />
+    <meta property="og:description" content="${safeDesc}" />
+    <meta property="og:image" content="${safeImage}" />
+    <meta property="og:image:secure_url" content="${safeImage}" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="512" />
+    <meta property="og:image:height" content="512" />
+    <meta property="og:image:alt" content="${safeTitle}" />
+    <link rel="image_src" href="${safeImage}" />
+    <meta itemprop="name" content="${safeTitle}" />
+    <meta itemprop="description" content="${safeDesc}" />
+    <meta itemprop="image" content="${safeImage}" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:url" content="${safeUrl}" />
+    <meta name="twitter:title" content="${safeTitle}" />
+    <meta name="twitter:description" content="${safeDesc}" />
+    <meta name="twitter:image" content="${safeImage}" />
+  </head>
+  <body>
+    <p>${safeTitle}</p>
+  </body>
+</html>`;
+
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300');
+  res.status(200).send(html);
+}
+
+app.get('/api/u/:username', handlePublicSaleOg);
 
 // GET /api/decks
 app.get('/api/decks', async (req, res) => {
