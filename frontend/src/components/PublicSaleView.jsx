@@ -5,7 +5,7 @@ import LoopingCarousel from './LoopingCarousel';
 import {
   Search, Filter, ShoppingBag, X, Copy,
   RotateCcw, ArrowUpDown, Instagram, Github, Linkedin,
-  Star, BookmarkCheck, Check, Plus, Minus, Sun, Moon, MessageCircle, Eye, Package
+  Star, BookmarkCheck, Check, Plus, Minus, Sun, Moon, MessageCircle, Eye, Package, ArrowLeft
 } from 'lucide-react';
 
 const API_URL = import.meta.env.VITE_API_URL || (
@@ -750,7 +750,20 @@ export default function PublicSaleView({ username = null, onExitPublicMode = nul
       {/* Header + Attached Branded Social Strip on Mobile */}
       <header className="sticky top-0 z-40 bg-surface/95 backdrop-blur-md border-b border-line">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+            {onExitPublicMode && (
+              <button
+                type="button"
+                onClick={onExitPublicMode}
+                className="min-h-[38px] px-2.5 sm:px-3 rounded-[10px] border border-line bg-subtle hover:bg-line text-ink-primary text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                title="Volver a la bóveda"
+                aria-label="Volver a la bóveda"
+              >
+                <ArrowLeft size={15} />
+                <span className="hidden sm:inline">Volver a la app</span>
+                <span className="sm:hidden">Volver</span>
+              </button>
+            )}
             <div className="w-9 h-9 rounded-[10px] bg-subtle border border-line flex items-center justify-center overflow-hidden p-0.5 shrink-0">
               <img src={appLogo} alt="RiftBard Logo" className="w-full h-full object-contain" />
             </div>
@@ -761,7 +774,7 @@ export default function PublicSaleView({ username = null, onExitPublicMode = nul
                   Venta
                 </span>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FFFBEB] dark:bg-amber-950/50 text-[#92400E] dark:text-amber-300 border border-[#FDE68A] dark:border-amber-700/60 shrink-0">
-                  {typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'v3.0.0'}
+                  {typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'v3.0.1'}
                 </span>
               </div>
               <p className="text-[11px] text-ink-secondary truncate">

@@ -240,6 +240,9 @@ function App() {
       } else if (lower.startsWith('/venta') || search.includes('view=venta') || search.includes('share=venta') || hash.includes('venta')) {
         setPublicSaleUsername(null);
         setIsPublicSaleMode(true);
+      } else {
+        setIsPublicSaleMode(false);
+        setPublicSaleUsername(null);
       }
     };
     window.addEventListener('popstate', handleUrlChange);
@@ -248,6 +251,16 @@ function App() {
       window.removeEventListener('popstate', handleUrlChange);
       window.removeEventListener('hashchange', handleUrlChange);
     };
+  }, []);
+
+  const openPublicSale = useCallback((targetUsername) => {
+    const nextPath = targetUsername ? `/u/${encodeURIComponent(targetUsername)}` : '/venta';
+    if (window.history.pushState) {
+      window.history.pushState({}, '', nextPath);
+    }
+    setPublicSaleUsername(targetUsername || null);
+    setIsPublicSaleMode(true);
+    window.scrollTo({ top: 0, behavior: 'instant' });
   }, []);
   const [manualSales, setManualSales] = useState(() => {
     try {
@@ -1538,7 +1551,7 @@ function App() {
                     RiftBard
                   </span>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FFFBEB] dark:bg-amber-950/50 text-[#92400E] dark:text-amber-300 border border-[#FDE68A] dark:border-amber-700/60 shrink-0">
-                    {typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'v2.1'}
+                    {typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'v3.0.1'}
                   </span>
                 </div>
 
@@ -2040,6 +2053,12 @@ function App() {
                           href={currentUsername ? `/u/${encodeURIComponent(currentUsername)}` : '/venta'}
                           target="_blank"
                           rel="noopener noreferrer"
+                          onClick={(e) => {
+                            if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                              e.preventDefault();
+                              openPublicSale(currentUsername);
+                            }
+                          }}
                           className="min-h-[42px] px-3 py-2 rounded-[10px] text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 border bg-app hover:bg-subtle text-ink-primary border-line"
                         >
                           <ExternalLink size={13} />
@@ -2294,6 +2313,12 @@ function App() {
                       href={currentUsername ? `/u/${encodeURIComponent(currentUsername)}` : '/venta'}
                       target="_blank"
                       rel="noopener noreferrer"
+                      onClick={(e) => {
+                        if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                          e.preventDefault();
+                          openPublicSale(currentUsername);
+                        }
+                      }}
                       className="min-h-[42px] px-3 py-2 rounded-[10px] text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 border bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-[#1D4ED8] dark:text-blue-300 border-blue-200 dark:border-blue-800"
                     >
                       <ExternalLink size={13} />
@@ -2561,6 +2586,7 @@ function App() {
             allCards={allCards}
             userRole={userRole}
             currentUsername={currentUsername}
+            onOpenPublicSale={openPublicSale}
           />
         </div>
       ) : (
@@ -2804,7 +2830,13 @@ function App() {
                   href={currentUsername ? `/u/${encodeURIComponent(currentUsername)}` : '/venta'}
                   target="_blank"
                   rel="noopener noreferrer"
-                  onClick={() => setShowMobileMenu(false)}
+                  onClick={(e) => {
+                    setShowMobileMenu(false);
+                    if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                      e.preventDefault();
+                      openPublicSale(currentUsername);
+                    }
+                  }}
                   className="w-full min-h-[48px] px-4 rounded-xl bg-app hover:bg-subtle border border-line text-ink-primary text-sm font-semibold flex items-center gap-3"
                 >
                   <ExternalLink size={18} className="text-[#15803D]" />

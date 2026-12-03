@@ -5,7 +5,13 @@ import {
   Trash2, Ticket
 } from 'lucide-react';
 
-export default function CommunityMarketView({ apiUrl, allCards = [], userRole, currentUsername }) {
+export default function CommunityMarketView({ apiUrl, allCards = [], userRole, currentUsername, onOpenPublicSale = null }) {
+  const handleOpenShowcase = (e, targetUsername) => {
+    if (onOpenPublicSale && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+      e.preventDefault();
+      onOpenPublicSale(targetUsername);
+    }
+  };
   const isGuest = userRole === 'guest';
   const isAdmin = userRole === 'admin' || userRole === 'owner';
 
@@ -904,6 +910,7 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
                                 href={`/u/${encodeURIComponent(s.username)}`}
                                 target="_blank"
                                 rel="noopener noreferrer"
+                                onClick={(e) => handleOpenShowcase(e, s.username)}
                                 className="px-2.5 py-1 rounded-lg bg-[#B45309] text-white text-xs font-semibold flex items-center gap-1"
                               >
                                 <span>Escaparate</span>
@@ -999,6 +1006,7 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
                           href={`/u/${encodeURIComponent(m.seller.username)}`}
                           target="_blank"
                           rel="noopener noreferrer"
+                          onClick={(e) => handleOpenShowcase(e, m.seller.username)}
                           className="px-2.5 py-1.5 rounded-lg bg-[#B45309] text-white text-xs font-semibold shrink-0"
                         >
                           Ver
@@ -1155,6 +1163,7 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
                             href={`/u/${encodeURIComponent(m.username)}`}
                             target="_blank"
                             rel="noopener noreferrer"
+                            onClick={(e) => handleOpenShowcase(e, m.username)}
                             className="px-2.5 py-1 rounded-lg bg-[#B45309] text-white text-xs font-semibold flex items-center gap-1"
                           >
                             <span>Escaparate</span>
@@ -1179,6 +1188,7 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
                     href={`/u/${encodeURIComponent(currentUsername)}`}
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={(e) => handleOpenShowcase(e, currentUsername)}
                     className="text-xs font-semibold text-[#B45309] hover:underline flex items-center gap-1"
                   >
                     <span>/u/{currentUsername}</span>
