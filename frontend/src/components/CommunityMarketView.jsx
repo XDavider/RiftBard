@@ -547,14 +547,16 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
                 <KeyRound size={13} className="text-[#B45309]" />
                 <span>Unirse con código</span>
               </button>
-              <button
-                type="button"
-                onClick={() => { setShowCreateBox(!showCreateBox); setShowJoinBox(false); setShowAdminInvites(false); setCommActionErr(''); }}
-                className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#B45309] hover:bg-[#92400E] text-white flex items-center gap-1.5 cursor-pointer"
-              >
-                <Plus size={13} />
-                <span>Nueva comunidad</span>
-              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => { setShowCreateBox(!showCreateBox); setShowJoinBox(false); setShowAdminInvites(false); setCommActionErr(''); }}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#B45309] hover:bg-[#92400E] text-white flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus size={13} />
+                  <span>Nueva comunidad</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -585,7 +587,7 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
             </form>
           )}
 
-          {showCreateBox && (
+          {isAdmin && showCreateBox && (
             <form onSubmit={handleCreateCommunity} className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-3 rounded-xl bg-subtle border border-line">
               <input
                 type="text"
