@@ -894,10 +894,6 @@ export default function PublicSaleView({ username = null, onExitPublicMode = nul
 
       {/* Main Content */}
       <main className="max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 flex-1 flex flex-col gap-5">
-        {/* Compact Price Reference Notice */}
-        <div className="px-3.5 py-2.5 rounded-xl bg-surface border border-line text-xs text-ink-secondary">
-          <strong className="text-ink-primary">Referencia de precios:</strong> Venta y trade al precio mínimo de Cardmarket España.
-        </div>
 
         {/* Quick Usage Guide Banner */}
         <div className="px-3.5 py-2.5 rounded-xl bg-surface border border-line text-xs text-ink-secondary">
