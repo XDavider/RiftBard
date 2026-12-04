@@ -107,10 +107,10 @@ const MultiSelectDropdown = ({ title, options, selected, onChange, defaultText =
         type="button"
         onClick={() => setIsOpen(!isOpen)}
         className={`w-full min-h-[44px] flex items-center justify-between bg-surface border ${hasSelection
+          ? 'border-[#B45309] text-ink-primary'
+          : isOpen
             ? 'border-[#B45309] text-ink-primary'
-            : isOpen
-              ? 'border-[#B45309] text-ink-primary'
-              : 'border-line text-ink-primary hover:border-line-strong'
+            : 'border-line text-ink-primary hover:border-line-strong'
           } rounded-[10px] px-3.5 py-2 text-xs font-medium focus:outline-none transition-colors`}
       >
         <span className="truncate pr-2">
@@ -144,8 +144,8 @@ const MultiSelectDropdown = ({ title, options, selected, onChange, defaultText =
                     </span>
                   )}
                   <div className={`w-4 h-4 rounded border flex items-center justify-center transition-colors ${selected.includes(optName)
-                      ? 'bg-[#B45309] border-[#B45309] text-white'
-                      : 'border-line-strong bg-surface'
+                    ? 'bg-[#B45309] border-[#B45309] text-white'
+                    : 'border-line-strong bg-surface'
                     }`}>
                     {selected.includes(optName) && <Check size={12} strokeWidth={3} />}
                   </div>
@@ -774,9 +774,8 @@ function App() {
     return (
       <article
         onClick={() => setSelectedCard(card)}
-        className={`relative group rounded-xl overflow-hidden bg-subtle border border-line hover:border-[#B45309] cursor-pointer select-none transition-all duration-200 active:scale-[0.98] ${
-          isBattlefield ? 'aspect-[88/63]' : 'aspect-[2.5/3.5]'
-        }`}
+        className={`relative group rounded-xl overflow-hidden bg-subtle border border-line hover:border-[#B45309] cursor-pointer select-none transition-all duration-200 active:scale-[0.98] ${isBattlefield ? 'aspect-[88/63]' : 'aspect-[2.5/3.5]'
+          }`}
         title="Toca para ver detalles o arrastra para reordenar"
       >
         {/* Top-Right Badges: PROMO Stamp & Count Badge */}
@@ -789,9 +788,8 @@ function App() {
               PROMO
             </span>
           )}
-          <div className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold border shadow-sm tabular-nums text-white ${
-            mode === 'sale' ? 'bg-black/75 border-white/20' : 'bg-[#1D4ED8] border-blue-300/40'
-          }`}>
+          <div className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold border shadow-sm tabular-nums text-white ${mode === 'sale' ? 'bg-black/75 border-white/20' : 'bg-[#1D4ED8] border-blue-300/40'
+            }`}>
             {countBadge}
           </div>
         </div>
@@ -1551,7 +1549,7 @@ function App() {
                     RiftBard
                   </span>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FFFBEB] dark:bg-amber-950/50 text-[#92400E] dark:text-amber-300 border border-[#FDE68A] dark:border-amber-700/60 shrink-0">
-                    {typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'v3.0.1'}
+                    {typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'v3.0.2'}
                   </span>
                 </div>
 
@@ -1561,8 +1559,8 @@ function App() {
                     type="button"
                     onClick={() => setMainTab('cards')}
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${mainTab === 'cards'
-                        ? 'bg-[#B45309] text-white'
-                        : 'text-ink-secondary hover:text-ink-primary hover:bg-surface/60'
+                      ? 'bg-[#B45309] text-white'
+                      : 'text-ink-secondary hover:text-ink-primary hover:bg-surface/60'
                       }`}
                   >
                     <Layers size={14} /> <span>Cartas</span>
@@ -1572,8 +1570,8 @@ function App() {
                     data-tutorial="tab-decks"
                     onClick={() => { setMainTab('decks'); setShowCardFilters(false); }}
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${mainTab === 'decks'
-                        ? 'bg-[#B45309] text-white'
-                        : 'text-ink-secondary hover:text-ink-primary hover:bg-surface/60'
+                      ? 'bg-[#B45309] text-white'
+                      : 'text-ink-secondary hover:text-ink-primary hover:bg-surface/60'
                       }`}
                   >
                     <BookOpen size={14} /> <span>Mazos</span>
@@ -1583,8 +1581,8 @@ function App() {
                     data-tutorial="tab-community"
                     onClick={() => { setMainTab('community'); setShowCardFilters(false); }}
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${mainTab === 'community'
-                        ? 'bg-[#B45309] text-white'
-                        : 'text-ink-secondary hover:text-ink-primary hover:bg-surface/60'
+                      ? 'bg-[#B45309] text-white'
+                      : 'text-ink-secondary hover:text-ink-primary hover:bg-surface/60'
                       }`}
                   >
                     <Users size={14} /> <span>Comunidad</span>
@@ -1705,10 +1703,10 @@ function App() {
                   type="button"
                   onClick={() => setShowCardFilters(prev => !prev)}
                   className={`px-3 py-2 min-h-[44px] rounded-[10px] text-xs font-semibold transition-colors flex items-center gap-1.5 border shrink-0 ${advancedFiltersCount > 0
-                      ? 'bg-[#B45309] border-[#B45309] text-white'
-                      : showCardFilters
-                        ? 'bg-subtle border-[#B45309]/50 text-ink-primary'
-                        : 'bg-surface border-line text-ink-primary hover:bg-subtle'
+                    ? 'bg-[#B45309] border-[#B45309] text-white'
+                    : showCardFilters
+                      ? 'bg-subtle border-[#B45309]/50 text-ink-primary'
+                      : 'bg-surface border-line text-ink-primary hover:bg-subtle'
                     }`}
                   title="Filtros avanzados de cartas"
                 >
@@ -1729,8 +1727,8 @@ function App() {
                   type="button"
                   onClick={() => setViewMode('all')}
                   className={`flex-1 sm:flex-initial px-2.5 sm:px-3 min-h-[38px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap text-center cursor-pointer shrink-0 ${viewMode === 'all'
-                      ? 'bg-[#B45309] text-white'
-                      : 'text-ink-secondary hover:text-ink-primary hover:bg-surface/60'
+                    ? 'bg-[#B45309] text-white'
+                    : 'text-ink-secondary hover:text-ink-primary hover:bg-surface/60'
                     }`}
                 >
                   Todas ({allCards.length})
@@ -1739,8 +1737,8 @@ function App() {
                   type="button"
                   onClick={() => setViewMode('collection')}
                   className={`flex-1 sm:flex-initial px-2.5 sm:px-3 min-h-[38px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap text-center cursor-pointer shrink-0 ${viewMode === 'collection'
-                      ? 'bg-[#B45309] text-white'
-                      : 'text-ink-secondary hover:text-ink-primary hover:bg-surface/60'
+                    ? 'bg-[#B45309] text-white'
+                    : 'text-ink-secondary hover:text-ink-primary hover:bg-surface/60'
                     }`}
                 >
                   <span className="sm:hidden">Posesión ({uniqueCardsOwned})</span>
@@ -1751,8 +1749,8 @@ function App() {
                   data-tutorial="view-sale"
                   onClick={() => setViewMode('sale')}
                   className={`flex-1 sm:flex-initial px-2.5 sm:px-3 min-h-[38px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap text-center flex items-center justify-center gap-1.5 cursor-pointer shrink-0 ${viewMode === 'sale'
-                      ? 'bg-[#15803D] text-white'
-                      : 'text-ink-secondary hover:text-[#15803D] hover:bg-surface/60'
+                    ? 'bg-[#15803D] text-white'
+                    : 'text-ink-secondary hover:text-[#15803D] hover:bg-surface/60'
                     }`}
                 >
                   <Tag size={12} className={viewMode === 'sale' ? 'text-white' : 'text-[#15803D]'} />
@@ -1763,8 +1761,8 @@ function App() {
                   data-tutorial="view-wishlist"
                   onClick={() => setViewMode('wishlist')}
                   className={`flex-1 sm:flex-initial px-2.5 sm:px-3 min-h-[38px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap text-center flex items-center justify-center gap-1.5 cursor-pointer shrink-0 ${viewMode === 'wishlist'
-                      ? 'bg-[#1D4ED8] text-white'
-                      : 'text-ink-secondary hover:text-[#1D4ED8] hover:bg-surface/60'
+                    ? 'bg-[#1D4ED8] text-white'
+                    : 'text-ink-secondary hover:text-[#1D4ED8] hover:bg-surface/60'
                     }`}
                 >
                   <BookmarkCheck size={12} className={viewMode === 'wishlist' ? 'text-white' : 'text-[#1D4ED8]'} />
@@ -1839,8 +1837,8 @@ function App() {
                           type="button"
                           onClick={() => setRarity(r.value)}
                           className={`min-h-[40px] flex items-center gap-2 px-3 py-1.5 rounded-[10px] text-xs font-semibold transition-colors border ${rarity === r.value
-                              ? 'bg-[#B45309] border-[#B45309] text-white'
-                              : 'bg-surface text-ink-primary border-line hover:bg-app'
+                            ? 'bg-[#B45309] border-[#B45309] text-white'
+                            : 'bg-surface text-ink-primary border-line hover:bg-app'
                             }`}
                         >
                           {r.color && <span className={`w-2 h-2 rounded-full ${r.color}`} />}
@@ -1867,8 +1865,8 @@ function App() {
                           type="button"
                           onClick={() => setCost(cVal)}
                           className={`min-w-[40px] min-h-[40px] px-2.5 rounded-[10px] text-xs font-bold flex items-center justify-center transition-colors border ${cost === cVal
-                              ? 'bg-[#B45309] border-[#B45309] text-white'
-                              : 'bg-surface text-ink-primary border-line hover:bg-app'
+                            ? 'bg-[#B45309] border-[#B45309] text-white'
+                            : 'bg-surface text-ink-primary border-line hover:bg-app'
                             }`}
                         >
                           {cVal === '' ? 'Todos' : cVal}
@@ -1894,8 +1892,8 @@ function App() {
                             type="button"
                             onClick={() => setType(prev => prev.includes(t) ? prev.filter(x => x !== t) : [...prev, t])}
                             className={`min-h-[40px] flex items-center gap-2 px-3 py-1.5 rounded-[10px] text-xs font-semibold transition-colors border ${isSelected
-                                ? 'bg-[#B45309] border-[#B45309] text-white'
-                                : 'bg-surface text-ink-primary border-line hover:bg-app'
+                              ? 'bg-[#B45309] border-[#B45309] text-white'
+                              : 'bg-surface text-ink-primary border-line hover:bg-app'
                               }`}
                           >
                             <img src={`https://cdn.piltoverarchive.com/types/${t.toLowerCase()}.webp`} alt={t} className="w-4 h-4 object-contain" onError={(e) => e.target.style.display = 'none'} />
@@ -1915,8 +1913,8 @@ function App() {
                           type="button"
                           onClick={() => setDomainMatchMode(prev => prev === 'OR' ? 'AND' : 'OR')}
                           className={`text-[11px] font-bold px-2 py-0.5 rounded border transition-colors ${domainMatchMode === 'AND'
-                              ? 'bg-[#B45309] border-[#B45309] text-white'
-                              : 'bg-subtle text-ink-secondary border-line'
+                            ? 'bg-[#B45309] border-[#B45309] text-white'
+                            : 'bg-subtle text-ink-secondary border-line'
                             }`}
                         >
                           {domainMatchMode}
@@ -2041,8 +2039,8 @@ function App() {
                           type="button"
                           onClick={handleShareSaleLink}
                           className={`min-h-[42px] px-3 py-2 rounded-[10px] text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 border cursor-pointer ${copiedShareLink
-                              ? 'bg-[#B45309] text-white border-[#B45309]'
-                              : 'bg-[#FFFBEB] dark:bg-amber-950/50 hover:bg-[#FEF3C7] text-[#92400E] dark:text-amber-300 border-[#FDE68A] dark:border-amber-700/60'
+                            ? 'bg-[#B45309] text-white border-[#B45309]'
+                            : 'bg-[#FFFBEB] dark:bg-amber-950/50 hover:bg-[#FEF3C7] text-[#92400E] dark:text-amber-300 border-[#FDE68A] dark:border-amber-700/60'
                             }`}
                         >
                           {copiedShareLink ? <Check size={14} /> : <Share2 size={14} />}
@@ -2077,8 +2075,8 @@ function App() {
                       onClick={handleCopySaleList}
                       disabled={saleStats.totalCopiesOnSale === 0}
                       className={`col-span-2 sm:col-span-1 min-h-[42px] px-3 py-2 rounded-[10px] text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 border cursor-pointer disabled:opacity-40 ${copiedSaleList
-                          ? 'bg-[#15803D] text-white border-[#15803D]'
-                          : 'bg-surface hover:bg-green-50 dark:hover:bg-green-950/40 text-[#15803D] dark:text-green-400 border-green-300 dark:border-green-800'
+                        ? 'bg-[#15803D] text-white border-[#15803D]'
+                        : 'bg-surface hover:bg-green-50 dark:hover:bg-green-950/40 text-[#15803D] dark:text-green-400 border-green-300 dark:border-green-800'
                         }`}
                     >
                       {copiedSaleList ? <Check size={14} /> : <Copy size={14} />}
@@ -2149,14 +2147,12 @@ function App() {
                       </div>
                     </div>
                     <span
-                      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
-                        autoSellSurplus ? 'bg-[#15803D]' : 'bg-line-strong'
-                      }`}
+                      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${autoSellSurplus ? 'bg-[#15803D]' : 'bg-line-strong'
+                        }`}
                     >
                       <span
-                        className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
-                          autoSellSurplus ? 'translate-x-[18px]' : 'translate-x-[3px]'
-                        }`}
+                        className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${autoSellSurplus ? 'translate-x-[18px]' : 'translate-x-[3px]'
+                          }`}
                       />
                     </span>
                   </button>
@@ -2179,14 +2175,12 @@ function App() {
                       </div>
                     </div>
                     <span
-                      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
-                        keepFoilPriority ? 'bg-[#B45309]' : 'bg-line-strong'
-                      }`}
+                      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${keepFoilPriority ? 'bg-[#B45309]' : 'bg-line-strong'
+                        }`}
                     >
                       <span
-                        className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
-                          keepFoilPriority ? 'translate-x-[18px]' : 'translate-x-[3px]'
-                        }`}
+                        className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${keepFoilPriority ? 'translate-x-[18px]' : 'translate-x-[3px]'
+                          }`}
                       />
                     </span>
                   </button>
@@ -2198,8 +2192,8 @@ function App() {
                     type="button"
                     onClick={() => setSaleSubFilter('all')}
                     className={`min-h-[36px] px-2.5 rounded-lg transition-colors shrink-0 cursor-pointer border ${saleSubFilter === 'all'
-                        ? 'bg-[#15803D] text-white border-[#15803D]'
-                        : 'bg-app hover:bg-subtle text-ink-secondary border-line'
+                      ? 'bg-[#15803D] text-white border-[#15803D]'
+                      : 'bg-app hover:bg-subtle text-ink-secondary border-line'
                       }`}
                   >
                     Todas ({saleStats.totalEligibleCount})
@@ -2208,8 +2202,8 @@ function App() {
                     type="button"
                     onClick={() => setSaleSubFilter('activeOnly')}
                     className={`min-h-[36px] px-2.5 rounded-lg transition-colors shrink-0 cursor-pointer border ${saleSubFilter === 'activeOnly'
-                        ? 'bg-[#15803D] text-white border-[#15803D]'
-                        : 'bg-app hover:bg-subtle text-ink-secondary border-line'
+                      ? 'bg-[#15803D] text-white border-[#15803D]'
+                      : 'bg-app hover:bg-subtle text-ink-secondary border-line'
                       }`}
                   >
                     Activas ({saleStats.uniqueCardsOnSale})
@@ -2218,8 +2212,8 @@ function App() {
                     type="button"
                     onClick={() => setSaleSubFilter('featuredOnly')}
                     className={`min-h-[36px] px-2.5 rounded-lg transition-colors shrink-0 cursor-pointer border ${saleSubFilter === 'featuredOnly'
-                        ? 'bg-[#B45309] text-white border-[#B45309]'
-                        : 'bg-app hover:bg-subtle text-ink-secondary border-line'
+                      ? 'bg-[#B45309] text-white border-[#B45309]'
+                      : 'bg-app hover:bg-subtle text-ink-secondary border-line'
                       }`}
                   >
                     Destacadas ({saleStats.featuredCardsCount})
@@ -2228,8 +2222,8 @@ function App() {
                     type="button"
                     onClick={() => setSaleSubFilter('autoOnly')}
                     className={`min-h-[36px] px-2.5 rounded-lg transition-colors shrink-0 cursor-pointer border ${saleSubFilter === 'autoOnly'
-                        ? 'bg-[#15803D] text-white border-[#15803D]'
-                        : 'bg-app hover:bg-subtle text-ink-secondary border-line'
+                      ? 'bg-[#15803D] text-white border-[#15803D]'
+                      : 'bg-app hover:bg-subtle text-ink-secondary border-line'
                       }`}
                   >
                     Auto ({saleStats.autoCardsCount})
@@ -2238,8 +2232,8 @@ function App() {
                     type="button"
                     onClick={() => setSaleSubFilter('specialOnly')}
                     className={`min-h-[36px] px-2.5 rounded-lg transition-colors shrink-0 cursor-pointer border ${saleSubFilter === 'specialOnly'
-                        ? 'bg-[#B45309] text-white border-[#B45309]'
-                        : 'bg-app hover:bg-subtle text-ink-secondary border-line'
+                      ? 'bg-[#B45309] text-white border-[#B45309]'
+                      : 'bg-app hover:bg-subtle text-ink-secondary border-line'
                       }`}
                   >
                     Especiales ({saleStats.totalSpecialCardsOwned})
@@ -2718,8 +2712,8 @@ function App() {
           type="button"
           onClick={() => { setMainTab('cards'); setShowMobileMenu(false); }}
           className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-[10px] text-xs font-semibold transition-colors ${mainTab === 'cards' && !showMobileMenu
-              ? 'text-[#B45309] bg-[#FFFBEB] dark:bg-amber-950/50'
-              : 'text-ink-secondary hover:text-ink-primary'
+            ? 'text-[#B45309] bg-[#FFFBEB] dark:bg-amber-950/50'
+            : 'text-ink-secondary hover:text-ink-primary'
             }`}
         >
           <Layers size={18} />
@@ -2730,8 +2724,8 @@ function App() {
           data-tutorial="tab-decks"
           onClick={() => { setMainTab('decks'); setShowCardFilters(false); setShowMobileMenu(false); }}
           className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-[10px] text-xs font-semibold transition-colors ${mainTab === 'decks' && !showMobileMenu
-              ? 'text-[#B45309] bg-[#FFFBEB] dark:bg-amber-950/50'
-              : 'text-ink-secondary hover:text-ink-primary'
+            ? 'text-[#B45309] bg-[#FFFBEB] dark:bg-amber-950/50'
+            : 'text-ink-secondary hover:text-ink-primary'
             }`}
         >
           <BookOpen size={18} />
@@ -2742,8 +2736,8 @@ function App() {
           data-tutorial="tab-community"
           onClick={() => { setMainTab('community'); setShowCardFilters(false); setShowMobileMenu(false); }}
           className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-[10px] text-xs font-semibold transition-colors ${mainTab === 'community' && !showMobileMenu
-              ? 'text-[#B45309] bg-[#FFFBEB] dark:bg-amber-950/50'
-              : 'text-ink-secondary hover:text-ink-primary'
+            ? 'text-[#B45309] bg-[#FFFBEB] dark:bg-amber-950/50'
+            : 'text-ink-secondary hover:text-ink-primary'
             }`}
         >
           <Users size={18} />
@@ -2753,8 +2747,8 @@ function App() {
           type="button"
           onClick={() => setShowMobileMenu(true)}
           className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-[10px] text-xs font-semibold transition-colors ${showMobileMenu
-              ? 'text-[#B45309] bg-[#FFFBEB] dark:bg-amber-950/50'
-              : 'text-ink-secondary hover:text-ink-primary'
+            ? 'text-[#B45309] bg-[#FFFBEB] dark:bg-amber-950/50'
+            : 'text-ink-secondary hover:text-ink-primary'
             }`}
         >
           <Menu size={18} />
