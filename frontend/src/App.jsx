@@ -9,13 +9,14 @@ import AddCustomItemModal, { PREDEFINED_EXPANSIONS } from './components/AddCusto
 import CardmarketImportModal from './components/CardmarketImportModal';
 import LoopingCarousel from './components/LoopingCarousel';
 import TutorialModal, { TUTORIAL_STORAGE_KEY } from './components/TutorialModal';
+import ChangelogModal from './components/ChangelogModal';
 import appLogo from './assets/logo.png';
 import {
   Search, Filter, Layers, Database, X, Plus,
   ChevronDown, RotateCcw, Check, ArrowUpDown, Flame, BookOpen,
   Lock, Compass, Sparkles, Tag, ShoppingBag, Copy,
   Share2, ExternalLink, Bookmark, BookmarkCheck, Shield, Menu, Sun, Moon,
-  Star, Eye, Users, HelpCircle, FileSpreadsheet
+  Star, Eye, Users, HelpCircle, FileSpreadsheet, LogOut
 } from 'lucide-react';
 
 const API_URL = import.meta.env.VITE_API_URL || (
@@ -317,6 +318,7 @@ function App() {
   const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [showAddCustomModal, setShowAddCustomModal] = useState(false);
   const [showTutorial, setShowTutorial] = useState(false);
+  const [showChangelog, setShowChangelog] = useState(false);
 
   const handleTutorialNavigate = useCallback(({ mainTab: nextTab, viewMode: nextView }) => {
     setShowCardFilters(false);
@@ -1610,9 +1612,15 @@ function App() {
                   <span className="text-base sm:text-xl font-display font-extrabold text-ink-primary tracking-tight">
                     RiftBard
                   </span>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FFFBEB] dark:bg-amber-950/50 text-[#92400E] dark:text-amber-300 border border-[#FDE68A] dark:border-amber-700/60 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowChangelog(true)}
+                    title="Ver novedades de la versión"
+                    aria-label="Ver novedades de la versión"
+                    className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FFFBEB] dark:bg-amber-950/50 hover:bg-[#FEF3C7] dark:hover:bg-amber-900/60 text-[#92400E] dark:text-amber-300 border border-[#FDE68A] dark:border-amber-700/60 shrink-0 cursor-pointer transition-colors"
+                  >
                     {typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'v3.1.0'}
-                  </span>
+                  </button>
                 </div>
 
                 {/* Desktop Tab Switcher: Cards vs Decks vs Community */}
@@ -1657,7 +1665,7 @@ function App() {
                 {userRole === 'guest' && (
                   <div
                     title="Modo Invitado: Colección de prueba independiente"
-                    className="bg-[#FFFBEB] dark:bg-amber-950/50 border border-[#FDE68A] dark:border-amber-700/60 text-[#92400E] dark:text-amber-300 rounded-lg px-2.5 py-1 flex items-center gap-1.5 text-xs font-semibold"
+                    className="h-8 sm:h-9 bg-[#FFFBEB] dark:bg-amber-950/50 border border-[#FDE68A] dark:border-amber-700/60 text-[#92400E] dark:text-amber-300 rounded-lg px-2.5 flex items-center gap-1.5 text-xs font-semibold"
                   >
                     <Compass size={13} className="text-[#B45309]" />
                     <span className="hidden sm:inline">Invitado</span>
@@ -1666,7 +1674,7 @@ function App() {
 
                 {/* Stats Pill */}
                 <div
-                  className="bg-subtle border border-line rounded-lg px-2.5 py-1 flex items-center gap-1.5 text-xs"
+                  className="h-8 sm:h-9 bg-subtle border border-line rounded-lg px-2.5 flex items-center gap-1.5 text-xs"
                   title={`Colección: ${uniqueCardsOwned} / ${allCards.length} (${completionPercentage}%)`}
                 >
                   <span className="text-[#B45309] font-bold tabular-nums">{completionPercentage}%</span>
@@ -1725,11 +1733,11 @@ function App() {
                 <button
                   type="button"
                   onClick={handleLockVault}
-                  className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-line bg-surface hover:bg-red-50 text-ink-secondary hover:text-[#B91C1C] hover:border-red-200 transition-colors cursor-pointer"
-                  title={userRole === 'guest' ? 'Salir de Modo Invitado' : 'Bloquear Bóveda'}
+                  className="hidden md:flex h-8 sm:h-9 items-center gap-1.5 px-3 rounded-lg text-xs font-semibold border border-line bg-surface hover:bg-red-50 dark:hover:bg-red-950/40 text-ink-secondary hover:text-[#B91C1C] dark:hover:text-red-400 hover:border-red-200 dark:hover:border-red-800 transition-colors cursor-pointer"
+                  title={userRole === 'guest' ? 'Salir de Modo Invitado' : 'Cerrar sesión'}
                 >
-                  <Lock size={13} />
-                  <span>{userRole === 'guest' ? 'Salir' : 'Bloquear'}</span>
+                  <LogOut size={13} />
+                  <span>{userRole === 'guest' ? 'Salir' : 'Cerrar sesión'}</span>
                 </button>
               </div>
             </div>
@@ -2614,14 +2622,14 @@ function App() {
 
             <div className="flex items-center gap-2">
               {currentUsername && (
-                <span className="hidden sm:inline-flex items-center px-2.5 py-1 rounded-lg bg-subtle border border-line text-xs font-semibold text-ink-secondary">
+                <span className="hidden sm:inline-flex h-8 sm:h-9 items-center px-2.5 rounded-lg bg-subtle border border-line text-xs font-semibold text-ink-secondary">
                   @{currentUsername}
                 </span>
               )}
               <button
                 type="button"
                 onClick={() => setShowTutorial(true)}
-                className="w-8 h-8 rounded-lg border border-line bg-surface hover:bg-subtle flex items-center justify-center text-ink-secondary hover:text-[#B45309] transition-colors cursor-pointer"
+                className="h-8 w-8 sm:h-9 sm:w-9 rounded-lg border border-line bg-surface hover:bg-subtle flex items-center justify-center text-ink-secondary hover:text-[#B45309] transition-colors cursor-pointer shrink-0"
                 title="Ver guía / tutorial de RiftBard"
                 aria-label="Abrir tutorial"
               >
@@ -2630,7 +2638,7 @@ function App() {
               <button
                 type="button"
                 onClick={toggleTheme}
-                className="w-8 h-8 rounded-lg border border-line bg-surface hover:bg-subtle flex items-center justify-center text-ink-secondary hover:text-ink-primary transition-colors cursor-pointer"
+                className="h-8 w-8 sm:h-9 sm:w-9 rounded-lg border border-line bg-surface hover:bg-subtle flex items-center justify-center text-ink-secondary hover:text-ink-primary transition-colors cursor-pointer shrink-0"
                 aria-label="Cambiar tema"
               >
                 {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
@@ -2638,10 +2646,11 @@ function App() {
               <button
                 type="button"
                 onClick={handleLockVault}
-                className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-line bg-surface hover:bg-red-50 text-ink-secondary hover:text-[#B91C1C] hover:border-red-200 transition-colors cursor-pointer"
+                className="hidden md:flex h-8 sm:h-9 items-center gap-1.5 px-3 rounded-lg text-xs font-semibold border border-line bg-surface hover:bg-red-50 dark:hover:bg-red-950/40 text-ink-secondary hover:text-[#B91C1C] dark:hover:text-red-400 hover:border-red-200 dark:hover:border-red-800 transition-colors cursor-pointer"
+                title={userRole === 'guest' ? 'Salir de Modo Invitado' : 'Cerrar sesión'}
               >
-                <Lock size={13} />
-                <span>{userRole === 'guest' ? 'Salir' : 'Bloquear'}</span>
+                <LogOut size={13} />
+                <span>{userRole === 'guest' ? 'Salir' : 'Cerrar sesión'}</span>
               </button>
             </div>
           </header>
@@ -2702,7 +2711,7 @@ function App() {
               {userRole === 'guest' && (
                 <div
                   title="Modo Invitado"
-                  className="bg-[#FFFBEB] dark:bg-amber-950/50 border border-[#FDE68A] dark:border-amber-700/60 text-[#92400E] dark:text-amber-300 rounded-lg px-2.5 py-1 flex items-center gap-1.5 text-xs font-semibold"
+                  className="h-8 sm:h-9 bg-[#FFFBEB] dark:bg-amber-950/50 border border-[#FDE68A] dark:border-amber-700/60 text-[#92400E] dark:text-amber-300 rounded-lg px-2.5 flex items-center gap-1.5 text-xs font-semibold"
                 >
                   <Compass size={13} className="text-[#B45309] dark:text-amber-400" />
                   <span className="hidden sm:inline">Invitado</span>
@@ -2710,7 +2719,7 @@ function App() {
               )}
 
               <div
-                className="bg-subtle border border-line rounded-lg px-2.5 py-1 flex items-center gap-1.5 text-xs"
+                className="h-8 sm:h-9 bg-subtle border border-line rounded-lg px-2.5 flex items-center gap-1.5 text-xs"
                 title={`Colección: ${uniqueCardsOwned} / ${allCards.length} (${completionPercentage}%)`}
               >
                 <span className="text-[#B45309] font-bold tabular-nums">{completionPercentage}%</span>
@@ -2719,7 +2728,7 @@ function App() {
               <button
                 type="button"
                 onClick={() => setShowTutorial(true)}
-                className="min-w-[36px] min-h-[36px] sm:min-w-[38px] sm:min-h-[38px] flex items-center justify-center rounded-lg border border-line bg-surface hover:bg-subtle text-ink-secondary hover:text-[#B45309] transition-colors cursor-pointer"
+                className="h-8 w-8 sm:h-9 sm:w-9 flex items-center justify-center rounded-lg border border-line bg-surface hover:bg-subtle text-ink-secondary hover:text-[#B45309] transition-colors cursor-pointer shrink-0"
                 title="Ver guía / tutorial de RiftBard"
                 aria-label="Abrir tutorial"
               >
@@ -2729,7 +2738,7 @@ function App() {
               <button
                 type="button"
                 onClick={toggleTheme}
-                className="min-w-[36px] min-h-[36px] sm:min-w-[38px] sm:min-h-[38px] flex items-center justify-center rounded-lg border border-line bg-surface hover:bg-subtle text-ink-secondary hover:text-ink-primary transition-colors cursor-pointer"
+                className="h-8 w-8 sm:h-9 sm:w-9 flex items-center justify-center rounded-lg border border-line bg-surface hover:bg-subtle text-ink-secondary hover:text-ink-primary transition-colors cursor-pointer shrink-0"
                 title={theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
                 aria-label="Cambiar tema"
               >
@@ -2739,11 +2748,11 @@ function App() {
               <button
                 type="button"
                 onClick={handleLockVault}
-                className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-line bg-surface hover:bg-red-50 dark:hover:bg-red-950/40 text-ink-secondary hover:text-[#B91C1C] dark:hover:text-red-400 hover:border-red-200 dark:hover:border-red-800 transition-colors cursor-pointer"
-                title={userRole === 'guest' ? "Salir de Modo Invitado" : "Bloquear Bóveda"}
+                className="hidden md:flex h-8 sm:h-9 items-center gap-1.5 px-3 rounded-lg text-xs font-semibold border border-line bg-surface hover:bg-red-50 dark:hover:bg-red-950/40 text-ink-secondary hover:text-[#B91C1C] dark:hover:text-red-400 hover:border-red-200 dark:hover:border-red-800 transition-colors cursor-pointer"
+                title={userRole === 'guest' ? "Salir de Modo Invitado" : "Cerrar sesión"}
               >
-                <Lock size={13} />
-                <span>{userRole === 'guest' ? 'Salir' : 'Bloquear'}</span>
+                <LogOut size={13} />
+                <span>{userRole === 'guest' ? 'Salir' : 'Cerrar sesión'}</span>
               </button>
             </div>
           </header>
@@ -2915,8 +2924,8 @@ function App() {
               onClick={() => { setShowMobileMenu(false); handleLockVault(); }}
               className="w-full min-h-[48px] px-4 rounded-xl bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:hover:bg-red-950/60 border border-red-200 dark:border-red-900/60 text-[#B91C1C] dark:text-red-300 text-sm font-semibold flex items-center gap-3"
             >
-              <Lock size={18} />
-              <span>{userRole === 'guest' ? 'Salir de Modo Invitado' : 'Bloquear Bóveda'}</span>
+              <LogOut size={18} />
+              <span>{userRole === 'guest' ? 'Salir de Modo Invitado' : 'Cerrar sesión'}</span>
             </button>
           </div>
         </div>
@@ -2967,6 +2976,13 @@ function App() {
         isOpen={showTutorial}
         onClose={() => setShowTutorial(false)}
         onNavigateStep={handleTutorialNavigate}
+      />
+
+      {/* Release Notes / Changelog Modal */}
+      <ChangelogModal
+        isOpen={showChangelog}
+        onClose={() => setShowChangelog(false)}
+        currentVersion={typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'v3.1.0'}
       />
     </div>
   );

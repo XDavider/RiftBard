@@ -774,7 +774,7 @@ export default function PublicSaleView({ username = null, onExitPublicMode = nul
                   Venta
                 </span>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FFFBEB] dark:bg-amber-950/50 text-[#92400E] dark:text-amber-300 border border-[#FDE68A] dark:border-amber-700/60 shrink-0">
-                  {typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'v3.0.2'}
+                  {typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'v3.1.0'}
                 </span>
               </div>
               <p className="text-[11px] text-ink-secondary truncate">
