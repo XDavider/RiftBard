@@ -533,11 +533,42 @@ export default function DeckManager({
         saveGuestDecksToStorage(finalGuestDecks);
         setDecks(finalGuestDecks);
       } else {
-        setDecks(prev => {
-          const existingNames = new Set(prev.map(d => d.name));
-          const filteredNew = newSampleDecks.filter(d => !existingNames.has(d.name));
-          return [...prev, ...(filteredNew.length > 0 ? filteredNew : newSampleDecks)];
-        });
+        const existingNames = new Set(decks.map(d => d.name));
+        const filteredNew = newSampleDecks.filter(d => !existingNames.has(d.name));
+        const toSave = filteredNew.length > 0 ? filteredNew : newSampleDecks;
+
+        let savedAny = false;
+        for (const deckObj of toSave) {
+          try {
+            const payload = {
+              name: deckObj.name,
+              description: deckObj.description,
+              legend_id: deckObj.legend_id,
+              champion_id: deckObj.champion_id,
+              cards: (deckObj.cards || []).map(c => ({
+                card_id: c.card_id,
+                section: c.section,
+                quantity: c.quantity
+              }))
+            };
+            const res = await fetch(`${API_URL}/decks`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload)
+            });
+            if (res.ok) {
+              savedAny = true;
+            }
+          } catch (saveErr) {
+            console.error('Error saving sample deck to backend:', deckObj.name, saveErr);
+          }
+        }
+
+        if (savedAny) {
+          await fetchDecks();
+        } else {
+          setDecks(prev => [...prev, ...toSave]);
+        }
       }
 
       setSampleDecksToast(true);
@@ -577,6 +608,10 @@ export default function DeckManager({
     if (userRole === 'guest') {
       const gDecks = getGuestDecksFromStorage();
       const found = gDecks.find(d => String(d.id) === String(id));
+      return found || null;
+    }
+    if (String(id).startsWith('sample_deck_')) {
+      const found = decks.find(d => String(d.id) === String(id));
       return found || null;
     }
     try {
