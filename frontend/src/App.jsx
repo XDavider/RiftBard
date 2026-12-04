@@ -14,9 +14,9 @@ import appLogo from './assets/logo.png';
 import {
   Search, Filter, Layers, Database, X, Plus,
   ChevronDown, RotateCcw, Check, ArrowUpDown, Flame, BookOpen,
-  Lock, Compass, Sparkles, Tag, ShoppingBag, Copy,
+  Lock, Compass, Sparkles, Tag, ShoppingBag,
   Share2, ExternalLink, Bookmark, BookmarkCheck, Shield, Menu, Sun, Moon,
-  Star, Eye, Users, HelpCircle, FileSpreadsheet, LogOut
+  Star, Eye, Users, HelpCircle, FileSpreadsheet, LogOut, History
 } from 'lucide-react';
 
 const API_URL = import.meta.env.VITE_API_URL || (
@@ -214,7 +214,6 @@ function App() {
     }
   });
   const [saleSubFilter, setSaleSubFilter] = useState('all'); // 'all', 'activeOnly', 'autoOnly', 'specialOnly'
-  const [copiedSaleList, setCopiedSaleList] = useState(false);
   const [copiedShareLink, setCopiedShareLink] = useState(false);
   const [showCardmarketImportModal, setShowCardmarketImportModal] = useState(false);
   const [importFeedback, setImportFeedback] = useState(null);
@@ -319,6 +318,45 @@ function App() {
   const [showAddCustomModal, setShowAddCustomModal] = useState(false);
   const [showTutorial, setShowTutorial] = useState(false);
   const [showChangelog, setShowChangelog] = useState(false);
+  const currentVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'v3.1.0';
+  const [hasUnseenChangelog, setHasUnseenChangelog] = useState(() => {
+    try {
+      return localStorage.getItem('riftbard_last_seen_version') !== currentVersion;
+    } catch {
+      return false;
+    }
+  });
+
+  const openChangelog = useCallback(() => {
+    setShowChangelog(true);
+    setHasUnseenChangelog(false);
+    try {
+      localStorage.setItem('riftbard_last_seen_version', currentVersion);
+    } catch {
+      // ignore storage errors
+    }
+  }, [currentVersion]);
+
+  const renderVersionButton = () => (
+    <button
+      type="button"
+      onClick={openChangelog}
+      title={hasUnseenChangelog ? '¡Nuevas novedades disponibles! Pulsa para verlas' : 'Ver novedades de la versión'}
+      aria-label="Ver novedades de la versión"
+      className={`relative inline-flex items-center gap-1.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FFFBEB] dark:bg-amber-950/50 hover:bg-[#FEF3C7] dark:hover:bg-amber-900/60 text-[#92400E] dark:text-amber-300 border shrink-0 cursor-pointer transition-all ${hasUnseenChangelog
+        ? 'border-[#B45309] dark:border-amber-400 ring-2 ring-[#B45309]/40 dark:ring-amber-400/35 shadow-[0_0_10px_rgba(180,83,9,0.35)] animate-pulse'
+        : 'border-[#FDE68A] dark:border-amber-700/60'
+        }`}
+    >
+      {hasUnseenChangelog && (
+        <span className="relative flex h-1.5 w-1.5">
+          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#B45309] dark:bg-amber-400 opacity-75" />
+          <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-[#B45309] dark:bg-amber-400" />
+        </span>
+      )}
+      <span>{currentVersion}</span>
+    </button>
+  );
 
   const handleTutorialNavigate = useCallback(({ mainTab: nextTab, viewMode: nextView }) => {
     setShowCardFilters(false);
@@ -1472,52 +1510,6 @@ function App() {
     setTimeout(() => setCopiedShareLink(false), 2500);
   };
 
-  const handleCopySaleList = () => {
-    const lines = [];
-    lines.push(`📦 LISTA DE CARTAS A LA VENTA / TRADE - RIFTBOUND (RiftBard)`);
-    lines.push(`Total a la venta: ${saleStats.totalCopiesOnSale} cartas (${saleStats.normalCopiesOnSale} normales, ${saleStats.foilCopiesOnSale} foils)\n`);
-
-    const autoList = [];
-    const specialList = [];
-
-    allCards.forEach(card => {
-      const userCard = collectionRef.current[card.id];
-      if (!userCard) return;
-      const saleData = getCardSaleData(card, userCard);
-      if (saleData && saleData.onSale && saleData.saleTotal > 0) {
-        let details = [];
-        if (saleData.saleNormal > 0) details.push(`${saleData.saleNormal} Normal`);
-        if (saleData.saleFoil > 0) details.push(`${saleData.saleFoil} Foil✨`);
-        const line = `• ${saleData.saleTotal}x ${card.name} [${card.rarity}] (${details.join(', ')}) - ${card.set_name || 'Set 1'}`;
-        if (saleData.isAuto) {
-          autoList.push(line);
-        } else {
-          specialList.push(line);
-        }
-      }
-    });
-
-    if (autoList.length > 0) {
-      lines.push(`--- COMUNES / POCO COMUNES (EXCEDENTE) ---`);
-      lines.push(...autoList);
-      lines.push('');
-    }
-
-    if (specialList.length > 0) {
-      lines.push(`--- RARAS, ÉPICAS, PROMOS & ESPECIALES EN VENTA ---`);
-      lines.push(...specialList);
-      lines.push('');
-    }
-
-    if (autoList.length === 0 && specialList.length === 0) {
-      lines.push('Actualmente no hay cartas marcadas para la venta.');
-    }
-
-    navigator.clipboard.writeText(lines.join('\n'));
-    setCopiedSaleList(true);
-    setTimeout(() => setCopiedSaleList(false), 2500);
-  };
-
   const syncDatabase = async () => {
     if (!window.confirm("¿Seguro que quieres sincronizar las cartas desde la API oficial de RiftHunt?")) return;
     setSyncing(true);
@@ -1612,15 +1604,7 @@ function App() {
                   <span className="text-base sm:text-xl font-display font-extrabold text-ink-primary tracking-tight">
                     RiftBard
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowChangelog(true)}
-                    title="Ver novedades de la versión"
-                    aria-label="Ver novedades de la versión"
-                    className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FFFBEB] dark:bg-amber-950/50 hover:bg-[#FEF3C7] dark:hover:bg-amber-900/60 text-[#92400E] dark:text-amber-300 border border-[#FDE68A] dark:border-amber-700/60 shrink-0 cursor-pointer transition-colors"
-                  >
-                    {typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'v3.1.0'}
-                  </button>
+                  {renderVersionButton()}
                 </div>
 
                 {/* Desktop Tab Switcher: Cards vs Decks vs Community */}
@@ -1712,20 +1696,20 @@ function App() {
                       type="button"
                       onClick={() => setShowAddCustomModal(true)}
                       title="Añadir carta o producto manual"
-                      className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#B45309] hover:bg-[#92400E] text-white transition-colors cursor-pointer"
+                      aria-label="Añadir carta o producto manual"
+                      className="hidden md:flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg bg-[#B45309] hover:bg-[#92400E] text-white transition-colors cursor-pointer shrink-0"
                     >
-                      <Plus size={13} />
-                      <span>Añadir</span>
+                      <Plus size={15} />
                     </button>
                     <button
                       type="button"
                       onClick={syncDatabase}
                       disabled={syncing}
-                      title="Sincronizar cartas con RiftHunt API"
-                      className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-line bg-surface hover:bg-subtle text-ink-primary transition-colors disabled:opacity-50"
+                      title={syncing ? 'Sincronizando catálogo...' : 'Sincronizar cartas con RiftHunt API'}
+                      aria-label="Sincronizar cartas con RiftHunt API"
+                      className="hidden md:flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg border border-line bg-surface hover:bg-subtle text-ink-primary transition-colors disabled:opacity-50 cursor-pointer shrink-0"
                     >
-                      <Database size={13} className={syncing ? 'animate-spin text-[#B45309]' : 'text-ink-secondary'} />
-                      <span>{syncing ? 'Sincronizando...' : 'Sync'}</span>
+                      <Database size={15} className={syncing ? 'animate-spin text-[#B45309]' : 'text-ink-secondary'} />
                     </button>
                   </>
                 )}
@@ -2130,13 +2114,13 @@ function App() {
                           className="min-h-[42px] px-3 py-2 rounded-[10px] text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 border bg-app hover:bg-subtle text-ink-primary border-line"
                         >
                           <ExternalLink size={13} />
-                          <span>Ver /venta</span>
+                          <span>Vista previa</span>
                         </a>
 
                         <button
                           type="button"
                           onClick={() => setShowCardmarketImportModal(true)}
-                          className="min-h-[42px] px-3 py-2 rounded-[10px] text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 border bg-surface hover:bg-green-50 dark:hover:bg-green-950/40 text-[#15803D] dark:text-green-400 border-green-300 dark:border-green-800 cursor-pointer"
+                          className="col-span-2 sm:col-span-1 min-h-[42px] px-3 py-2 rounded-[10px] text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 border bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-[#1D4ED8] dark:text-blue-300 border-blue-200 dark:border-blue-800 cursor-pointer"
                         >
                           <FileSpreadsheet size={14} />
                           <span>Importar Cardmarket</span>
@@ -2148,19 +2132,6 @@ function App() {
                         <span>Sesión de invitado</span>
                       </div>
                     )}
-
-                    <button
-                      type="button"
-                      onClick={handleCopySaleList}
-                      disabled={saleStats.totalCopiesOnSale === 0}
-                      className={`col-span-2 sm:col-span-1 min-h-[42px] px-3 py-2 rounded-[10px] text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 border cursor-pointer disabled:opacity-40 ${copiedSaleList
-                        ? 'bg-[#15803D] text-white border-[#15803D]'
-                        : 'bg-surface hover:bg-green-50 dark:hover:bg-green-950/40 text-[#15803D] dark:text-green-400 border-green-300 dark:border-green-800'
-                        }`}
-                    >
-                      {copiedSaleList ? <Check size={14} /> : <Copy size={14} />}
-                      <span>{copiedSaleList ? '¡Lista copiada!' : 'Copiar texto'}</span>
-                    </button>
                   </div>
                 </div>
 
@@ -2395,7 +2366,7 @@ function App() {
                       className="min-h-[42px] px-3 py-2 rounded-[10px] text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 border bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-[#1D4ED8] dark:text-blue-300 border-blue-200 dark:border-blue-800"
                     >
                       <ExternalLink size={13} />
-                      <span>Ver /venta</span>
+                      <span>Vista previa</span>
                     </a>
                   )}
                 </div>
@@ -2591,6 +2562,7 @@ function App() {
                 <span className="text-base sm:text-xl font-display font-extrabold text-ink-primary tracking-tight">
                   RiftBard
                 </span>
+                {renderVersionButton()}
               </div>
 
               <div className="hidden md:flex items-center gap-1 bg-subtle border border-line p-1 rounded-[10px]">
@@ -2677,6 +2649,7 @@ function App() {
                 <span className="text-base sm:text-xl font-display font-extrabold text-ink-primary tracking-tight">
                   RiftBard
                 </span>
+                {renderVersionButton()}
               </div>
 
               {/* Desktop Tab Switcher */}
@@ -2865,6 +2838,22 @@ function App() {
 
             <button
               type="button"
+              onClick={() => { setShowMobileMenu(false); openChangelog(); }}
+              className="w-full min-h-[48px] px-4 rounded-xl bg-app hover:bg-subtle border border-line text-ink-primary text-sm font-semibold flex items-center justify-between"
+            >
+              <span className="flex items-center gap-3">
+                <History size={18} className="text-[#B45309]" />
+                <span>Notas de parche ({currentVersion})</span>
+              </span>
+              {hasUnseenChangelog && (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#B45309] text-white">
+                  Nuevo
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={toggleTheme}
               className="w-full min-h-[48px] px-4 rounded-xl bg-app hover:bg-subtle border border-line text-ink-primary text-sm font-semibold flex items-center justify-between"
             >
@@ -2900,6 +2889,14 @@ function App() {
                     </button>
                   </>
                 )}
+                <button
+                  type="button"
+                  onClick={() => { setShowMobileMenu(false); setShowCardmarketImportModal(true); }}
+                  className="w-full min-h-[48px] px-4 rounded-xl bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/50 border border-blue-200 dark:border-blue-800 text-[#1D4ED8] dark:text-blue-300 text-sm font-semibold flex items-center gap-3"
+                >
+                  <FileSpreadsheet size={18} />
+                  <span>Importar Cardmarket</span>
+                </button>
                 <a
                   href={currentUsername ? `/u/${encodeURIComponent(currentUsername)}` : '/venta'}
                   target="_blank"
@@ -2982,7 +2979,7 @@ function App() {
       <ChangelogModal
         isOpen={showChangelog}
         onClose={() => setShowChangelog(false)}
-        currentVersion={typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'v3.1.0'}
+        currentVersion={currentVersion}
       />
     </div>
   );

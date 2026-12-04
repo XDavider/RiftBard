@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Users, Search, Sparkles, Tag, BookmarkCheck, Copy, Check, Plus,
-  KeyRound, ExternalLink, MapPin, UserCheck, LogOut, Save, RefreshCw, ArrowRightLeft,
+  KeyRound, ExternalLink, MapPin, UserCheck, User, LogOut, Save, RefreshCw, ArrowRightLeft,
   Trash2, Ticket
 } from 'lucide-react';
 
@@ -15,7 +15,7 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
   const isGuest = userRole === 'guest';
   const isAdmin = userRole === 'admin' || userRole === 'owner';
 
-  const [subTab, setSubTab] = useState('tracker'); // 'tracker' | 'matches' | 'members'
+  const [subTab, setSubTab] = useState('tracker'); // 'tracker' | 'matches' | 'members' | 'profile'
   const [communities, setCommunities] = useState([]);
   const [selectedCommunityId, setSelectedCommunityId] = useState('');
   const [loadingCommunities, setLoadingCommunities] = useState(false);
@@ -808,7 +808,18 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
               }`}
           >
             <UserCheck size={15} />
-            <span>Miembros y Mi Perfil</span>
+            <span>Miembros</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('profile')}
+            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 cursor-pointer transition-colors ${subTab === 'profile'
+                ? 'bg-[#B45309] text-white'
+                : 'bg-surface border border-line text-ink-secondary hover:text-ink-primary'
+              }`}
+          >
+            <User size={15} />
+            <span>Mi Perfil</span>
           </button>
         </div>
 
@@ -827,24 +838,31 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
                   className="w-full pl-9 pr-3 py-2 rounded-xl bg-subtle border border-line text-sm text-ink-primary outline-none focus:border-[#B45309]"
                 />
               </div>
-              <div className="max-h-[460px] overflow-y-auto divide-y divide-line">
+              <div className="max-h-[460px] overflow-y-auto grid grid-cols-3 gap-2 pr-1">
                 {filteredCards.map((c) => (
                   <button
                     key={c.id}
                     type="button"
                     onClick={() => loadCardMarket(c, selectedCommunityId, true)}
-                    className={`w-full py-2 px-2.5 flex items-center gap-3 text-left rounded-lg transition-colors cursor-pointer ${selectedCard?.id === c.id ? 'bg-[#FFFBEB] dark:bg-amber-950/40' : 'hover:bg-subtle'
+                    title={c.name}
+                    aria-label={c.name}
+                    className={`group relative aspect-[63/88] rounded-lg overflow-hidden border-2 transition-all cursor-pointer bg-subtle ${selectedCard?.id === c.id
+                      ? 'border-[#B45309] ring-2 ring-[#B45309]/40'
+                      : 'border-line hover:border-[#B45309]/60'
                       }`}
                   >
-                    {c.image_url && (
-                      <img src={c.image_url} alt={c.name} className="w-9 h-12 object-cover rounded border border-line shrink-0" />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-semibold text-ink-primary truncate">{c.name}</div>
-                      <div className="text-[11px] text-ink-muted truncate">
-                        {c.rarity || 'Common'} · {c.set_name || c.card_code}
+                    {c.image_url ? (
+                      <img
+                        src={c.image_url}
+                        alt={c.name}
+                        loading="lazy"
+                        className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center p-1.5 text-center text-[11px] font-semibold text-ink-secondary">
+                        {c.name}
                       </div>
-                    </div>
+                    )}
                   </button>
                 ))}
               </div>
@@ -855,7 +873,9 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
               {!selectedCard ? (
                 <div className="h-full min-h-[260px] flex flex-col items-center justify-center text-center text-ink-muted gap-2">
                   <Sparkles className="w-8 h-8 text-[#B45309]/60" />
-                  <p className="text-sm">Selecciona una carta a la izquierda para ver quién la vende o la busca en tus comunidades.</p>
+                  <p className="text-sm">
+                    Selecciona una carta <span className="hidden lg:inline">a la izquierda</span><span className="lg:hidden">arriba</span> para ver quién la vende o la busca en tus comunidades.
+                  </p>
                 </div>
               ) : loadingCardMarket ? (
                 <div className="h-full min-h-[260px] flex items-center justify-center">
@@ -1059,11 +1079,11 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
           </div>
         )}
 
-        {/* TAB 3: MEMBERS & MY PROFILE */}
+        {/* TAB 3: MEMBERS */}
         {subTab === 'members' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div className="space-y-4">
             {/* Members Directory */}
-            <div className="lg:col-span-7 space-y-4">
+            <div className="space-y-4">
               {isAdmin && (
                 <div className="bg-surface border border-[#FDE68A] dark:border-amber-700/60 rounded-2xl p-4 sm:p-5 space-y-3">
                   <div className="flex items-center gap-2">
@@ -1177,10 +1197,14 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
               )}
               </div>
             </div>
+          </div>
+        )}
 
+        {/* TAB 4: MY PROFILE */}
+        {subTab === 'profile' && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
             {/* My Market Profile & Change Password */}
-            <div className="lg:col-span-5 space-y-4 h-fit">
-              <form onSubmit={handleSaveProfile} className="bg-surface border border-line rounded-2xl p-4 sm:p-5 space-y-3">
+            <form onSubmit={handleSaveProfile} className="bg-surface border border-line rounded-2xl p-4 sm:p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-bold text-ink-primary">Mi Perfil Público</h3>
                 {currentUsername && (
@@ -1297,7 +1321,6 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
                   </button>
                 </div>
               </form>
-            </div>
           </div>
         )}
       </div>

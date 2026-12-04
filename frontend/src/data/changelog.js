@@ -9,6 +9,29 @@
  */
 export const CHANGELOG = [
   {
+    version: 'v3.1.1',
+    date: '2026-12-04',
+    title: 'Mejoras de navegación, Venta y Comunidad',
+    changes: [
+      {
+        type: 'improvement',
+        text: 'Botón de versión visible en Cartas, Mazos y Comunidad, con indicador animado cuando hay novedades sin leer.'
+      },
+      {
+        type: 'improvement',
+        text: 'Botones compactos de solo icono para Añadir y Sync en escritorio, y accesos a Notas de parche e Importar Cardmarket en el menú móvil.'
+      },
+      {
+        type: 'improvement',
+        text: 'Pestaña de Venta renovada: botón "Vista previa", Importar Cardmarket en azul y limpieza de opciones.'
+      },
+      {
+        type: 'improvement',
+        text: 'Comunidad: pestañas separadas para Miembros y Mi Perfil, y Rastreador de Cartas en cuadrícula de 3 columnas con solo imágenes.'
+      }
+    ]
+  },
+  {
     version: 'v3.1.0',
     date: '2026-12-04',
     title: 'Importación de Cardmarket y mejoras de interfaz',
