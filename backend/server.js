@@ -1326,6 +1326,176 @@ app.post('/api/collection/batch', async (req, res) => {
   }
 });
 
+// POST /api/collection/import-cardmarket (Authenticated: bulk import from Cardmarket CSV)
+app.post('/api/collection/import-cardmarket', async (req, res) => {
+  if (req.user && req.user.role === 'guest') {
+    return res.status(403).json({ error: 'Acción no permitida en modo invitado' });
+  }
+
+  const userId = req.user.userId;
+  const { mode = 'add', items } = req.body || {};
+  const importMode = mode === 'sync' ? 'sync' : 'add';
+
+  if (!Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ error: 'items array is required and cannot be empty' });
+  }
+  if (items.length > 5000) {
+    return res.status(400).json({ error: 'Máximo 5000 cartas únicas por importación' });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const rawIds = [...new Set(items.map(i => i?.card_id).filter(Boolean))];
+    if (rawIds.length === 0) {
+      await client.query('COMMIT');
+      return res.status(400).json({ error: 'No valid card_id found in items' });
+    }
+
+    const cardsRes = await client.query(
+      'SELECT id, rarity, card_type FROM cards WHERE id = ANY($1::varchar[])',
+      [rawIds]
+    );
+    const metaById = new Map();
+    for (const row of cardsRes.rows) {
+      const r = (row.rarity || '').toLowerCase();
+      const t = (row.card_type || '').toLowerCase();
+      const isAlwaysFoil = r === 'rare' || r === 'epic' || r === 'legendary' || r === 'legend' || r === 'showcase' || r === 'promo' || t === 'legend';
+      metaById.set(row.id, { isAlwaysFoil });
+    }
+
+    const cardIds = [];
+    const normals = [];
+    const foils = [];
+    const saleTotals = [];
+
+    for (const item of items) {
+      const meta = item?.card_id ? metaById.get(item.card_id) : null;
+      if (!meta) continue;
+
+      const n = Math.max(0, parseInt(item.normal_count, 10) || 0);
+      const f = Math.max(0, parseInt(item.foil_count, 10) || 0);
+      if (n + f <= 0) continue;
+
+      const finalNormal = meta.isAlwaysFoil ? 0 : n;
+      const finalFoil = meta.isAlwaysFoil ? (n + f) : f;
+      const finalSale = Math.max(1, parseInt(item.sale_total, 10) || (finalNormal + finalFoil));
+
+      cardIds.push(item.card_id);
+      normals.push(finalNormal);
+      foils.push(finalFoil);
+      saleTotals.push(finalSale);
+    }
+
+    if (cardIds.length === 0) {
+      await client.query('COMMIT');
+      return res.status(400).json({ error: 'No valid cards matched in database' });
+    }
+
+    let updatedCollection = [];
+    let updatedSales = [];
+    let removedCardIds = [];
+
+    if (importMode === 'sync') {
+      const colRes = await client.query(`
+        INSERT INTO user_collection (user_id, card_id, normal_count, foil_count, updated_at)
+        SELECT $1::uuid, u.card_id, u.normal_count, u.foil_count, CURRENT_TIMESTAMP
+        FROM unnest($2::varchar[], $3::int[], $4::int[]) AS u(card_id, normal_count, foil_count)
+        ON CONFLICT (user_id, card_id) DO UPDATE SET
+          normal_count = EXCLUDED.normal_count,
+          foil_count = EXCLUDED.foil_count,
+          updated_at = CURRENT_TIMESTAMP
+        WHERE user_collection.normal_count IS DISTINCT FROM EXCLUDED.normal_count
+           OR user_collection.foil_count IS DISTINCT FROM EXCLUDED.foil_count
+        RETURNING card_id, normal_count, foil_count
+      `, [userId, cardIds, normals, foils]);
+      updatedCollection = colRes.rows;
+
+      const delColRes = await client.query(`
+        DELETE FROM user_collection
+        WHERE user_id = $1::uuid AND card_id != ALL($2::varchar[])
+        RETURNING card_id
+      `, [userId, cardIds]);
+      removedCardIds = delColRes.rows.map(r => r.card_id);
+
+      const saleRes = await client.query(`
+        INSERT INTO user_manual_sales (user_id, card_id, on_sale, sale_total, featured, updated_at)
+        SELECT $1::uuid, u.card_id, true, u.sale_total, false, CURRENT_TIMESTAMP
+        FROM unnest($2::varchar[], $3::int[]) AS u(card_id, sale_total)
+        ON CONFLICT (user_id, card_id) DO UPDATE SET
+          on_sale = true,
+          sale_total = EXCLUDED.sale_total,
+          updated_at = CURRENT_TIMESTAMP
+        WHERE user_manual_sales.on_sale IS DISTINCT FROM true
+           OR user_manual_sales.sale_total IS DISTINCT FROM EXCLUDED.sale_total
+        RETURNING card_id, on_sale, sale_total, featured
+      `, [userId, cardIds, saleTotals]);
+      updatedSales = saleRes.rows;
+
+      await client.query(`
+        DELETE FROM user_manual_sales
+        WHERE user_id = $1::uuid AND card_id != ALL($2::varchar[])
+      `, [userId, cardIds]);
+    } else {
+      const colRes = await client.query(`
+        INSERT INTO user_collection (user_id, card_id, normal_count, foil_count, updated_at)
+        SELECT $1::uuid, u.card_id, u.normal_count, u.foil_count, CURRENT_TIMESTAMP
+        FROM unnest($2::varchar[], $3::int[], $4::int[]) AS u(card_id, normal_count, foil_count)
+        ON CONFLICT (user_id, card_id) DO UPDATE SET
+          normal_count = user_collection.normal_count + EXCLUDED.normal_count,
+          foil_count = user_collection.foil_count + EXCLUDED.foil_count,
+          updated_at = CURRENT_TIMESTAMP
+        RETURNING card_id, normal_count, foil_count
+      `, [userId, cardIds, normals, foils]);
+      updatedCollection = colRes.rows;
+
+      const saleRes = await client.query(`
+        INSERT INTO user_manual_sales (user_id, card_id, on_sale, sale_total, featured, updated_at)
+        SELECT $1::uuid, u.card_id, true, u.sale_total, false, CURRENT_TIMESTAMP
+        FROM unnest($2::varchar[], $3::int[]) AS u(card_id, sale_total)
+        ON CONFLICT (user_id, card_id) DO UPDATE SET
+          on_sale = true,
+          sale_total = CASE
+            WHEN user_manual_sales.on_sale THEN user_manual_sales.sale_total + EXCLUDED.sale_total
+            ELSE EXCLUDED.sale_total
+          END,
+          updated_at = CURRENT_TIMESTAMP
+        RETURNING card_id, on_sale, sale_total, featured
+      `, [userId, cardIds, saleTotals]);
+      updatedSales = saleRes.rows;
+    }
+
+    await client.query(
+      `UPDATE users
+       SET auto_sell_surplus = false, updated_at = CURRENT_TIMESTAMP
+       WHERE id = $1::uuid AND auto_sell_surplus IS DISTINCT FROM false`,
+      [userId]
+    );
+
+    await client.query('COMMIT');
+    invalidateUserData(userId);
+    invalidateMarketCache();
+
+    res.json({
+      success: true,
+      mode: importMode,
+      importedCount: cardIds.length,
+      deletedCount: removedCardIds.length,
+      updatedCollection,
+      updatedSales,
+      removedCardIds,
+      autoSellSurplus: false
+    });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Error importing Cardmarket CSV:', err);
+    res.status(500).json({ error: 'Internal Server Error' });
+  } finally {
+    client.release();
+  }
+});
+
 // GET /api/sales/manual (Authenticated: get saved manual sales for current user)
 app.get('/api/sales/manual', async (req, res) => {
   if (req.user && req.user.role === 'guest') {

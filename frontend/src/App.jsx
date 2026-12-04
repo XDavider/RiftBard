@@ -6,6 +6,7 @@ import VaultLockScreen from './components/VaultLockScreen';
 import PublicSaleView from './components/PublicSaleView';
 import CommunityMarketView from './components/CommunityMarketView';
 import AddCustomItemModal, { PREDEFINED_EXPANSIONS } from './components/AddCustomItemModal';
+import CardmarketImportModal from './components/CardmarketImportModal';
 import LoopingCarousel from './components/LoopingCarousel';
 import TutorialModal, { TUTORIAL_STORAGE_KEY } from './components/TutorialModal';
 import appLogo from './assets/logo.png';
@@ -14,7 +15,7 @@ import {
   ChevronDown, RotateCcw, Check, ArrowUpDown, Flame, BookOpen,
   Lock, Compass, Sparkles, Tag, ShoppingBag, Copy,
   Share2, ExternalLink, Bookmark, BookmarkCheck, Shield, Menu, Sun, Moon,
-  Star, Eye, Users, HelpCircle
+  Star, Eye, Users, HelpCircle, FileSpreadsheet
 } from 'lucide-react';
 
 const API_URL = import.meta.env.VITE_API_URL || (
@@ -214,6 +215,8 @@ function App() {
   const [saleSubFilter, setSaleSubFilter] = useState('all'); // 'all', 'activeOnly', 'autoOnly', 'specialOnly'
   const [copiedSaleList, setCopiedSaleList] = useState(false);
   const [copiedShareLink, setCopiedShareLink] = useState(false);
+  const [showCardmarketImportModal, setShowCardmarketImportModal] = useState(false);
+  const [importFeedback, setImportFeedback] = useState(null);
   const [isPublicSaleMode, setIsPublicSaleMode] = useState(() => {
     if (typeof window === 'undefined') return false;
     const path = window.location.pathname.toLowerCase();
@@ -1140,6 +1143,65 @@ function App() {
     }
   };
 
+  const handleCardmarketImportSuccess = (data) => {
+    if (!data) return;
+
+    setCollection(prev => {
+      const next = { ...prev };
+      if (Array.isArray(data.removedCardIds)) {
+        for (const id of data.removedCardIds) {
+          delete next[id];
+        }
+      }
+      if (Array.isArray(data.updatedCollection)) {
+        for (const row of data.updatedCollection) {
+          next[row.card_id] = {
+            normal_count: row.normal_count || 0,
+            foil_count: row.foil_count || 0
+          };
+        }
+      }
+      return next;
+    });
+
+    setManualSales(prev => {
+      const next = { ...prev };
+      if (Array.isArray(data.removedCardIds)) {
+        for (const id of data.removedCardIds) {
+          delete next[id];
+        }
+      }
+      if (Array.isArray(data.updatedSales)) {
+        for (const row of data.updatedSales) {
+          next[row.card_id] = {
+            onSale: Boolean(row.on_sale),
+            saleTotal: row.sale_total || 1,
+            featured: Boolean(row.featured)
+          };
+        }
+      }
+      return next;
+    });
+
+    if (data.autoSellSurplus === false) {
+      setSaleSettings(prev => {
+        const nextSettings = { ...prev, autoSellSurplus: false };
+        try {
+          localStorage.setItem('riftbard_sale_settings', JSON.stringify(nextSettings));
+        } catch {
+          // ignore storage errors
+        }
+        return nextSettings;
+      });
+    }
+
+    const msg = data.mode === 'sync'
+      ? `Sincronizado: ${data.importedCount || 0} modelos en stock${data.deletedCount ? ` · ${data.deletedCount} eliminados` : ''}.`
+      : `Importadas ${data.importedCount || 0} cartas a tu colección y puestas a la venta.`;
+    setImportFeedback(msg);
+    setTimeout(() => setImportFeedback(null), 4500);
+  };
+
   const handleToggleWishlist = async (cardId) => {
     const cur = typeof wishlist[cardId] === 'number' ? wishlist[cardId] : (wishlist[cardId] ? 1 : 0);
     if (cur > 0) {
@@ -2062,6 +2124,15 @@ function App() {
                           <ExternalLink size={13} />
                           <span>Ver /venta</span>
                         </a>
+
+                        <button
+                          type="button"
+                          onClick={() => setShowCardmarketImportModal(true)}
+                          className="min-h-[42px] px-3 py-2 rounded-[10px] text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 border bg-surface hover:bg-green-50 dark:hover:bg-green-950/40 text-[#15803D] dark:text-green-400 border-green-300 dark:border-green-800 cursor-pointer"
+                        >
+                          <FileSpreadsheet size={14} />
+                          <span>Importar Cardmarket</span>
+                        </button>
                       </>
                     ) : (
                       <div className="col-span-2 px-3 py-2 rounded-[10px] text-xs font-semibold bg-[#FFFBEB] dark:bg-amber-950/50 text-[#92400E] dark:text-amber-300 border border-[#FDE68A] dark:border-amber-700/60 flex items-center justify-center gap-1.5">
@@ -2864,6 +2935,22 @@ function App() {
           }
         }}
       />
+
+      {/* Cardmarket CSV Import Modal */}
+      <CardmarketImportModal
+        isOpen={showCardmarketImportModal}
+        onClose={() => setShowCardmarketImportModal(false)}
+        API_URL={API_URL}
+        allCards={allCards}
+        onImportSuccess={handleCardmarketImportSuccess}
+      />
+
+      {importFeedback && (
+        <div className="fixed bottom-5 right-5 z-[110] flex items-center gap-2.5 px-4 py-3 rounded-xl bg-[#15803D] text-white text-xs sm:text-sm font-semibold shadow-lg border border-green-400/30">
+          <Check size={16} className="shrink-0" />
+          <span>{importFeedback}</span>
+        </div>
+      )}
 
       {/* Card Detail Modal */}
       <CardDetailModal

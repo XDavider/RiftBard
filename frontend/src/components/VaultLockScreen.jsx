@@ -247,7 +247,7 @@ export default function VaultLockScreen({ apiUrl, API_URL, onUnlock, onUnlockSuc
                     onChange={(e) => setResetCode(e.target.value)}
                     placeholder="Ej. RB-A7K2-9M4P"
                     disabled={loading || guestLoading}
-                    className="w-full min-h-[42px] pl-10 pr-4 rounded-[10px] bg-surface border border-line hover:border-line-strong focus:border-[#B45309] focus:ring-2 focus:ring-[#B45309]/15 text-ink-primary placeholder-ink-muted text-base sm:text-sm transition-all outline-none font-mono uppercase"
+                    className="w-full min-h-[42px] pl-10 pr-4 rounded-[10px] bg-surface border border-line hover:border-line-strong focus:border-[#B45309] focus:ring-2 focus:ring-[#B45309]/15 text-ink-primary placeholder-ink-muted text-base sm:text-sm transition-all outline-none font-sans uppercase"
                   />
                 </div>
               </div>
@@ -268,7 +268,7 @@ export default function VaultLockScreen({ apiUrl, API_URL, onUnlock, onUnlockSuc
                   onChange={(e) => setInviteCode(e.target.value)}
                   placeholder="Ej. RB-A7K2-9M4P"
                   disabled={loading || guestLoading}
-                  className="w-full min-h-[42px] pl-10 pr-4 rounded-[10px] bg-surface border border-line hover:border-line-strong focus:border-[#B45309] focus:ring-2 focus:ring-[#B45309]/15 text-ink-primary placeholder-ink-muted text-base sm:text-sm transition-all outline-none font-mono uppercase"
+                  className="w-full min-h-[42px] pl-10 pr-4 rounded-[10px] bg-surface border border-line hover:border-line-strong focus:border-[#B45309] focus:ring-2 focus:ring-[#B45309]/15 text-ink-primary placeholder-ink-muted text-base sm:text-sm transition-all outline-none font-sans uppercase"
                 />
               </div>
             </div>
@@ -342,7 +342,7 @@ export default function VaultLockScreen({ apiUrl, API_URL, onUnlock, onUnlockSuc
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Introduce tu clave..."
                 disabled={loading || guestLoading}
-                className="w-full min-h-[44px] pl-10 pr-12 rounded-[10px] bg-surface border border-line hover:border-line-strong focus:border-[#B45309] focus:ring-2 focus:ring-[#B45309]/15 text-ink-primary placeholder-ink-muted text-base sm:text-sm transition-all outline-none font-mono"
+                className="w-full min-h-[44px] pl-10 pr-12 rounded-[10px] bg-surface border border-line hover:border-line-strong focus:border-[#B45309] focus:ring-2 focus:ring-[#B45309]/15 text-ink-primary placeholder-ink-muted text-base sm:text-sm transition-all outline-none font-sans"
               />
               <button
                 type="button"
