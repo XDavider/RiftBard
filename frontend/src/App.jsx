@@ -10,6 +10,7 @@ import CardmarketImportModal from './components/CardmarketImportModal';
 import LoopingCarousel from './components/LoopingCarousel';
 import TutorialModal, { TUTORIAL_STORAGE_KEY } from './components/TutorialModal';
 import ChangelogModal from './components/ChangelogModal';
+import SyncReviewModal from './components/SyncReviewModal';
 import appLogo from './assets/logo.png';
 import {
   Search, Filter, Layers, Database, X, Plus,
@@ -387,6 +388,8 @@ function App() {
   const toggleTheme = () => setTheme(prev => prev === 'dark' ? 'light' : 'dark');
   const [selectedCardForModal, setSelectedCardForModal] = useState(null);
   const [syncing, setSyncing] = useState(false);
+  const [syncPreviewData, setSyncPreviewData] = useState(null);
+  const [applyingSync, setApplyingSync] = useState(false);
 
   // Filter options extraction
   const filterOptions = useMemo(() => {
@@ -1511,22 +1514,49 @@ function App() {
   };
 
   const syncDatabase = async () => {
-    if (!window.confirm("¿Seguro que quieres sincronizar las cartas desde la API oficial de RiftHunt?")) return;
     setSyncing(true);
     try {
-      const res = await fetch(`${API_URL}/sync`, { method: 'POST' });
+      const res = await fetch(`${API_URL}/sync/preview`, { method: 'POST' });
       const data = await res.json();
       if (res.ok && data.success) {
-        alert(data.message || "¡Sincronización completada con éxito!");
-        await fetchCards();
+        const totalChanges = (data.newCards?.length || 0) + (data.updatedCards?.length || 0) + (data.obsoleteCards?.length || 0);
+        if (totalChanges === 0) {
+          alert(`¡El catálogo ya está al día! (${data.totalRemote} cartas comprobadas, sin cambios)`);
+        } else {
+          setSyncPreviewData(data);
+        }
       } else {
-        alert("Error en la sincronización: " + (data.error || "Desconocido"));
+        alert("Error al comprobar cambios: " + (data.error || "Desconocido"));
       }
     } catch (err) {
       alert("Error conectando al servidor para sincronizar.");
       console.error(err);
     } finally {
       setSyncing(false);
+    }
+  };
+
+  const handleApplySyncChanges = async (upsertIds, deleteIds) => {
+    setApplyingSync(true);
+    try {
+      const res = await fetch(`${API_URL}/sync/apply`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ upsertIds, deleteIds })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setSyncPreviewData(null);
+        await fetchCards();
+        alert(data.message || "¡Cambios aplicados con éxito!");
+      } else {
+        alert("Error al aplicar cambios: " + (data.error || "Desconocido"));
+      }
+    } catch (err) {
+      alert("Error conectando al servidor para aplicar los cambios.");
+      console.error(err);
+    } finally {
+      setApplyingSync(false);
     }
   };
 
@@ -2980,6 +3010,15 @@ function App() {
         isOpen={showChangelog}
         onClose={() => setShowChangelog(false)}
         currentVersion={currentVersion}
+      />
+
+      {/* Selective Sync Review Modal */}
+      <SyncReviewModal
+        isOpen={Boolean(syncPreviewData)}
+        previewData={syncPreviewData}
+        onClose={() => setSyncPreviewData(null)}
+        onApply={handleApplySyncChanges}
+        applying={applyingSync}
       />
     </div>
   );

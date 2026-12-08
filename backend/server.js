@@ -1,7 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import pool from './db.js';
-import { syncCards } from './seed.js';
+import { syncCards, previewSyncCards, applySyncChanges } from './seed.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -887,6 +887,43 @@ const handleSyncCards = async (req, res) => {
 
 app.post('/api/sync', handleSyncCards);
 app.post('/api/sync-cards', handleSyncCards);
+
+// POST /api/sync/preview - Dry-run diff against RiftHunt API (Admin only)
+app.post('/api/sync/preview', async (req, res) => {
+  if (!isAdminUser(req.user)) {
+    return res.status(403).json({ success: false, error: 'Solo el administrador puede sincronizar el catálogo global.' });
+  }
+  try {
+    const preview = await previewSyncCards();
+    res.json({ success: true, ...preview });
+  } catch (err) {
+    console.error('Error during card sync preview:', err);
+    res.status(500).json({ success: false, error: err.message || 'Error al obtener la vista previa de sincronización' });
+  }
+});
+
+// POST /api/sync/apply - Apply selected new/updated/obsolete card changes (Admin only)
+app.post('/api/sync/apply', async (req, res) => {
+  if (!isAdminUser(req.user)) {
+    return res.status(403).json({ success: false, error: 'Solo el administrador puede sincronizar el catálogo global.' });
+  }
+  try {
+    const { upsertIds = [], deleteIds = [] } = req.body || {};
+    if (!Array.isArray(upsertIds) || !Array.isArray(deleteIds)) {
+      return res.status(400).json({ success: false, error: 'Formato inválido: upsertIds y deleteIds deben ser arrays.' });
+    }
+    const result = await applySyncChanges({ upsertIds, deleteIds });
+    invalidateAllCache();
+    res.json({
+      success: true,
+      message: `Sincronización selectiva aplicada: ${result.upsertedCount} añadidas/actualizadas, ${result.deletedCount} eliminadas.`,
+      ...result
+    });
+  } catch (err) {
+    console.error('Error applying selective sync:', err);
+    res.status(500).json({ success: false, error: err.message || 'Error al aplicar los cambios seleccionados' });
+  }
+});
 
 // POST /api/upload/custom-image - Upload compressed custom card/product image to Supabase Storage (Admin only)
 app.post('/api/upload/custom-image', async (req, res) => {
