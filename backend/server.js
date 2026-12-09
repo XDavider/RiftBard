@@ -2030,9 +2030,13 @@ async function handlePublicSaleOg(req, res) {
   }
 
   const pageUrl = `${origin}/u/${encodeURIComponent(canonicalUsername)}`;
+  const avatarVersion = userAvatarUrl
+    ? crypto.createHash('md5').update(userAvatarUrl).digest('hex').slice(0, 8)
+    : '';
   const imageUrl = userAvatarUrl
-    ? `${origin}/api/u/${encodeURIComponent(canonicalUsername)}/og-image.png?v=${encodeURIComponent(userAvatarUrl.slice(-16))}`
+    ? `${origin}/api/u/${encodeURIComponent(canonicalUsername)}/og-image.jpg?v=${avatarVersion}`
     : `${origin}/riftbard-og.png`;
+  const imageType = userAvatarUrl ? 'image/jpeg' : 'image/png';
   const safeTitle = escapeHtml(ogTitle);
   const safeDesc = escapeHtml(ogDescription);
   const safeUrl = escapeHtml(pageUrl);
@@ -2052,7 +2056,7 @@ async function handlePublicSaleOg(req, res) {
     <meta property="og:description" content="${safeDesc}" />
     <meta property="og:image" content="${safeImage}" />
     <meta property="og:image:secure_url" content="${safeImage}" />
-    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:type" content="${imageType}" />
     <meta property="og:image:width" content="512" />
     <meta property="og:image:height" content="512" />
     <meta property="og:image:alt" content="${safeTitle}" />
@@ -2076,7 +2080,7 @@ async function handlePublicSaleOg(req, res) {
   res.status(200).send(html);
 }
 
-app.get('/api/u/:username/og-image.png', async (req, res) => {
+async function handlePublicSaleOgImage(req, res) {
   const targetUsername = (req.params.username || '').trim();
   const fallbackPath = path.join(__dirname, 'assets', 'riftbard-og.png');
   const logoPath = path.join(__dirname, 'assets', 'riftbard.png');
@@ -2141,17 +2145,20 @@ app.get('/api/u/:username/og-image.png', async (req, res) => {
           top: 512 - badgeSize - margin + Math.round((badgeSize - logoSize) / 2)
         }
       ])
-      .png()
+      .jpeg({ quality: 86, mozjpeg: true })
       .toBuffer();
 
-    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Content-Type', 'image/jpeg');
     res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=3600');
     return res.status(200).send(compositeBuf);
   } catch (err) {
     console.error('Error generating OG composite image:', err);
     return res.sendFile(fallbackPath);
   }
-});
+}
+
+app.get('/api/u/:username/og-image.jpg', handlePublicSaleOgImage);
+app.get('/api/u/:username/og-image.png', handlePublicSaleOgImage);
 
 app.get('/api/u/:username', handlePublicSaleOg);
 
