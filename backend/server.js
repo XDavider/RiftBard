@@ -4,6 +4,7 @@ import pool from './db.js';
 import { syncCards, previewSyncCards, applySyncChanges } from './seed.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import sharp from 'sharp';
 
 import crypto from 'crypto';
 
@@ -50,7 +51,7 @@ async function userDataVersion(userId) {
       (SELECT count(*)::text || ':' || COALESCE(max(updated_at)::text, '') || ':' || COALESCE(sum(normal_count + foil_count), 0)::text FROM user_collection WHERE user_id = $1) AS collection,
       (SELECT count(*)::text || ':' || COALESCE(max(updated_at)::text, '') || ':' || COALESCE(sum(sale_total), 0)::text FROM user_manual_sales WHERE user_id = $1) AS sales,
       (SELECT count(*)::text || ':' || COALESCE(max(created_at)::text, '') || ':' || COALESCE(sum(quantity), 0)::text FROM user_wishlist WHERE user_id = $1) AS wishlist,
-      (SELECT COALESCE(auto_sell_surplus::text, 'false') || ':' || COALESCE(keep_foil_priority::text, 'true') FROM users WHERE id = $1) AS prefs
+      (SELECT COALESCE(auto_sell_surplus::text, 'false') || ':' || COALESCE(keep_foil_priority::text, 'true') || ':' || COALESCE(avatar_url, '') FROM users WHERE id = $1) AS prefs
   `, [userId]);
   return JSON.stringify(r.rows[0]);
 }
@@ -312,7 +313,7 @@ function verifyToken(token) {
   }
 }
 
-// POST /api/auth/register (One-time invite-only registration; does not auto-join a community)
+// POST /api/auth/register (One-time invite-only registration; auto-joins Riftbound A Coruña)
 app.post('/api/auth/register', async (req, res) => {
   const ip = getClientIp(req);
   const rateLimit = checkLoginRateLimit(ip);
@@ -387,6 +388,21 @@ app.post('/api/auth/register', async (req, res) => {
        WHERE id = $2`,
       [newUser.id, invite.id]
     );
+
+    // Auto-join Riftbound A Coruña community on registration
+    const corunaRes = await client.query(
+      `SELECT id FROM communities
+       WHERE slug = 'riftbound-a-coruna' OR LOWER(name) = LOWER('Riftbound A Coruña')
+       LIMIT 1`
+    );
+    if (corunaRes.rows.length > 0) {
+      await client.query(
+        `INSERT INTO community_members (community_id, user_id, role)
+         VALUES ($1, $2, 'member')
+         ON CONFLICT (community_id, user_id) DO NOTHING`,
+        [corunaRes.rows[0].id, newUser.id]
+      );
+    }
 
     await client.query('COMMIT');
     clearLoginAttempts(ip);
@@ -636,7 +652,7 @@ app.get('/api/me', async (req, res) => {
   }
   try {
     const r = await pool.query(
-      'SELECT id, username, display_name, role, discord_handle, contact_notes, is_public, auto_sell_surplus, keep_foil_priority, created_at FROM users WHERE id = $1',
+      'SELECT id, username, display_name, role, discord_handle, contact_notes, is_public, auto_sell_surplus, keep_foil_priority, avatar_url, created_at FROM users WHERE id = $1',
       [req.user.userId]
     );
     if (r.rows.length === 0) return res.status(404).json({ error: 'Usuario no encontrado' });
@@ -651,6 +667,7 @@ app.get('/api/me', async (req, res) => {
       isPublic: u.is_public,
       autoSellSurplus: Boolean(u.auto_sell_surplus),
       keepFoilPriority: u.keep_foil_priority !== false,
+      avatarUrl: u.avatar_url || '',
       createdAt: u.created_at
     });
   } catch (err) {
@@ -664,7 +681,18 @@ app.patch('/api/me', async (req, res) => {
   if (req.user.role === 'guest') {
     return res.status(403).json({ error: 'Acción no permitida en modo invitado' });
   }
-  const { display_name, discord_handle, contact_notes, is_public, auto_sell_surplus, keep_foil_priority } = req.body || {};
+  const { display_name, discord_handle, contact_notes, is_public, auto_sell_surplus, keep_foil_priority, avatar_url } = req.body || {};
+  let cleanAvatarUrl = null;
+  if (avatar_url !== undefined) {
+    const rawAvatar = String(avatar_url || '').trim();
+    if (rawAvatar === '') {
+      cleanAvatarUrl = '';
+    } else if (/^https?:\/\//i.test(rawAvatar) && rawAvatar.length <= 1000) {
+      cleanAvatarUrl = rawAvatar;
+    } else {
+      return res.status(400).json({ error: 'URL de avatar inválida.' });
+    }
+  }
   try {
     const r = await pool.query(
       `UPDATE users
@@ -674,9 +702,10 @@ app.patch('/api/me', async (req, res) => {
            is_public = COALESCE($4, is_public),
            auto_sell_surplus = COALESCE($5, auto_sell_surplus),
            keep_foil_priority = COALESCE($6, keep_foil_priority),
+           avatar_url = COALESCE($7, avatar_url),
            updated_at = CURRENT_TIMESTAMP
-       WHERE id = $7
-       RETURNING id, username, display_name, role, discord_handle, contact_notes, is_public, auto_sell_surplus, keep_foil_priority`,
+       WHERE id = $8
+       RETURNING id, username, display_name, role, discord_handle, contact_notes, is_public, auto_sell_surplus, keep_foil_priority, avatar_url`,
       [
         display_name !== undefined ? String(display_name).trim() : null,
         discord_handle !== undefined ? String(discord_handle).trim() : null,
@@ -684,6 +713,7 @@ app.patch('/api/me', async (req, res) => {
         is_public !== undefined ? Boolean(is_public) : null,
         auto_sell_surplus !== undefined ? Boolean(auto_sell_surplus) : null,
         keep_foil_priority !== undefined ? Boolean(keep_foil_priority) : null,
+        cleanAvatarUrl,
         req.user.userId
       ]
     );
@@ -1879,6 +1909,7 @@ async function buildPublicSalePayload(userRow) {
       displayName: isMainOwner && userRow.display_name === 'XDavider' ? 'David Bermúdez' : userRow.display_name,
       discord: userRow.discord_handle || '',
       contactNotes: userRow.contact_notes || '',
+      avatarUrl: userRow.avatar_url || '',
       ...(isMainOwner ? {
         instagram: 'david_de_dora',
         instagramUrl: 'https://www.instagram.com/david_de_dora/',
@@ -1914,7 +1945,7 @@ async function handlePublicSale(req, res) {
   }
   try {
     const userRes = await pool.query(
-      'SELECT id, username, display_name, discord_handle, contact_notes, is_public, auto_sell_surplus, keep_foil_priority FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1',
+      'SELECT id, username, display_name, discord_handle, contact_notes, is_public, auto_sell_surplus, keep_foil_priority, avatar_url FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1',
       [targetUsername]
     );
     if (userRes.rows.length === 0 || !userRes.rows[0].is_public) {
@@ -1956,16 +1987,18 @@ async function handlePublicSaleOg(req, res) {
   let ogTitle = "RiftBard - Caretaker's Vault | Bóveda & Mazos";
   let ogDescription = 'Gestor completo de colección y constructor de mazos para Riftbound TCG. Explora el catálogo completo, sinergias y estadísticas.';
   let canonicalUsername = targetUsername;
+  let userAvatarUrl = '';
 
   if (targetUsername && targetUsername.toLowerCase() !== 'pruebas') {
     try {
       const userRes = await pool.query(
-        'SELECT id, username, display_name, discord_handle, contact_notes, is_public, auto_sell_surplus, keep_foil_priority FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1',
+        'SELECT id, username, display_name, discord_handle, contact_notes, is_public, auto_sell_surplus, keep_foil_priority, avatar_url FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1',
         [targetUsername]
       );
       if (userRes.rows.length > 0 && userRes.rows[0].is_public) {
         const userRow = userRes.rows[0];
         canonicalUsername = userRow.username;
+        userAvatarUrl = userRow.avatar_url || '';
         const isMainOwner = userRow.username.toLowerCase() === 'xdavider';
         const displayName = (isMainOwner && userRow.display_name === 'XDavider'
           ? 'David Bermúdez'
@@ -1997,7 +2030,9 @@ async function handlePublicSaleOg(req, res) {
   }
 
   const pageUrl = `${origin}/u/${encodeURIComponent(canonicalUsername)}`;
-  const imageUrl = `${origin}/riftbard-og.png`;
+  const imageUrl = userAvatarUrl
+    ? `${origin}/api/u/${encodeURIComponent(canonicalUsername)}/og-image.png?v=${encodeURIComponent(userAvatarUrl.slice(-16))}`
+    : `${origin}/riftbard-og.png`;
   const safeTitle = escapeHtml(ogTitle);
   const safeDesc = escapeHtml(ogDescription);
   const safeUrl = escapeHtml(pageUrl);
@@ -2040,6 +2075,83 @@ async function handlePublicSaleOg(req, res) {
   res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300');
   res.status(200).send(html);
 }
+
+app.get('/api/u/:username/og-image.png', async (req, res) => {
+  const targetUsername = (req.params.username || '').trim();
+  const fallbackPath = path.join(__dirname, 'assets', 'riftbard-og.png');
+  const logoPath = path.join(__dirname, 'assets', 'riftbard.png');
+
+  if (!targetUsername || targetUsername.toLowerCase() === 'pruebas') {
+    return res.sendFile(fallbackPath);
+  }
+
+  try {
+    const userRes = await pool.query(
+      'SELECT avatar_url, is_public FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1',
+      [targetUsername]
+    );
+    if (userRes.rows.length === 0 || !userRes.rows[0].is_public || !userRes.rows[0].avatar_url) {
+      return res.sendFile(fallbackPath);
+    }
+
+    const avatarUrl = userRes.rows[0].avatar_url;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    let avatarBuf;
+    try {
+      const imgRes = await fetch(avatarUrl, { signal: controller.signal });
+      if (!imgRes.ok) throw new Error(`Avatar fetch failed: ${imgRes.status}`);
+      avatarBuf = Buffer.from(await imgRes.arrayBuffer());
+    } finally {
+      clearTimeout(timer);
+    }
+
+    const meta = await sharp(avatarBuf).metadata();
+    let basePipeline = sharp(avatarBuf);
+    if (meta.width && meta.height && meta.height > meta.width * 1.1) {
+      const cropSize = Math.round(meta.width * 0.78);
+      const left = Math.max(0, Math.round((meta.width - cropSize) / 2));
+      const top = Math.min(Math.max(0, Math.round(meta.height * 0.08)), Math.max(0, meta.height - cropSize));
+      basePipeline = basePipeline.extract({ left, top, width: cropSize, height: cropSize });
+    }
+    const baseSquare = await basePipeline
+      .resize(512, 512, { fit: 'cover', position: 'top' })
+      .png()
+      .toBuffer();
+
+    const badgeSize = 132;
+    const logoSize = 108;
+    const margin = 18;
+    const badgeSvg = Buffer.from(
+      `<svg width="${badgeSize}" height="${badgeSize}" xmlns="http://www.w3.org/2000/svg">
+        <rect x="0" y="0" width="${badgeSize}" height="${badgeSize}" rx="26" ry="26" fill="rgba(15, 23, 42, 0.82)" stroke="rgba(255,255,255,0.22)" stroke-width="3"/>
+      </svg>`
+    );
+    const logoResized = await sharp(logoPath)
+      .resize(logoSize, logoSize, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+      .png()
+      .toBuffer();
+
+    const compositeBuf = await sharp(baseSquare)
+      .composite([
+        { input: badgeSvg, left: 512 - badgeSize - margin, top: 512 - badgeSize - margin },
+        {
+          input: logoResized,
+          left: 512 - badgeSize - margin + Math.round((badgeSize - logoSize) / 2),
+          top: 512 - badgeSize - margin + Math.round((badgeSize - logoSize) / 2)
+        }
+      ])
+      .png()
+      .toBuffer();
+
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=3600');
+    return res.status(200).send(compositeBuf);
+  } catch (err) {
+    console.error('Error generating OG composite image:', err);
+    return res.sendFile(fallbackPath);
+  }
+});
 
 app.get('/api/u/:username', handlePublicSaleOg);
 
@@ -2512,7 +2624,7 @@ app.delete('/api/communities/:id/leave', async (req, res) => {
 async function getSharedCommunityPeers(userId, communityId = null, viewerIsAdmin = false) {
   const r = await pool.query(`
     SELECT u.id, u.username, u.display_name, u.discord_handle, u.contact_notes, u.is_public,
-           u.auto_sell_surplus, u.keep_foil_priority,
+           u.auto_sell_surplus, u.keep_foil_priority, u.avatar_url,
            array_agg(DISTINCT c.name) AS shared_communities
     FROM community_members cm1
     JOIN community_members cm2 ON cm1.community_id = cm2.community_id
@@ -2522,7 +2634,7 @@ async function getSharedCommunityPeers(userId, communityId = null, viewerIsAdmin
       AND cm2.user_id <> $1
       AND ($2::uuid IS NULL OR cm1.community_id = $2::uuid)
       AND ($3::boolean OR LOWER(u.username) <> 'pruebas')
-    GROUP BY u.id, u.username, u.display_name, u.discord_handle, u.contact_notes, u.is_public, u.auto_sell_surplus, u.keep_foil_priority
+    GROUP BY u.id, u.username, u.display_name, u.discord_handle, u.contact_notes, u.is_public, u.auto_sell_surplus, u.keep_foil_priority, u.avatar_url
     ORDER BY u.display_name ASC
   `, [userId, communityId || null, Boolean(viewerIsAdmin)]);
   return r.rows;
@@ -2593,6 +2705,7 @@ app.get('/api/market/members', async (req, res) => {
             discordHandle: p.discord_handle || '',
             contactNotes: p.contact_notes || '',
             isPublic: p.is_public,
+            avatarUrl: p.avatar_url || '',
             sharedCommunities: p.shared_communities,
             wishlistCount: wishMap[p.id] || 0,
             saleCount: cardsOnSale.length

@@ -767,6 +767,15 @@ export default function PublicSaleView({ username = null, onExitPublicMode = nul
             <div className="w-9 h-9 rounded-[10px] bg-subtle border border-line flex items-center justify-center overflow-hidden p-0.5 shrink-0">
               <img src={appLogo} alt="RiftBard Logo" className="w-full h-full object-contain" />
             </div>
+            {owner.avatarUrl && (
+              <div className="w-9 h-9 rounded-full bg-subtle border border-line overflow-hidden shrink-0" title={owner.displayName || owner.username}>
+                <img
+                  src={owner.avatarUrl}
+                  alt={owner.displayName || owner.username}
+                  className="w-full h-full object-cover object-[50%_20%] scale-125"
+                />
+              </div>
+            )}
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <span className="text-base font-extrabold font-display text-ink-primary">RiftBard</span>

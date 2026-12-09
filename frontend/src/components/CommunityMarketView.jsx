@@ -58,8 +58,11 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
     displayName: '',
     discordHandle: '',
     contactNotes: '',
-    isPublic: true
+    isPublic: true,
+    avatarUrl: ''
   });
+  const [showAvatarPicker, setShowAvatarPicker] = useState(false);
+  const [legendSearch, setLegendSearch] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileSavedMsg, setProfileSavedMsg] = useState('');
   const [copiedDiscord, setCopiedDiscord] = useState('');
@@ -83,6 +86,34 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
     const token = localStorage.getItem('riftbard_vault_token') || sessionStorage.getItem('riftbard_vault_token');
     return token ? { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } : { 'Content-Type': 'application/json' };
   };
+
+  const legendOptions = useMemo(() => {
+    const seenImages = new Set();
+    return allCards
+      .filter((c) => {
+        if (!c || !c.image_url) return false;
+        if (String(c.card_type || '').toLowerCase() !== 'legend') return false;
+        if (String(c.id || '').startsWith('tcg:')) return false;
+        const name = String(c.name || '');
+        if (/\((Metal|Signature)\)/i.test(name)) return false;
+        if (seenImages.has(c.image_url)) return false;
+        seenImages.add(c.image_url);
+        return true;
+      })
+      .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+  }, [allCards]);
+
+  const filteredLegendOptions = useMemo(() => {
+    const q = legendSearch.trim().toLowerCase();
+    if (!q) return legendOptions;
+    return legendOptions.filter((c) => String(c.name || '').toLowerCase().includes(q));
+  }, [legendOptions, legendSearch]);
+
+  const selectedLegendName = useMemo(() => {
+    if (!profile.avatarUrl) return '';
+    const match = legendOptions.find((c) => c.image_url === profile.avatarUrl);
+    return match ? match.name : 'Leyenda personalizada';
+  }, [legendOptions, profile.avatarUrl]);
 
   const fetchCommunities = async () => {
     if (isGuest) return;
@@ -178,7 +209,8 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
           displayName: data.displayName || '',
           discordHandle: data.discordHandle || '',
           contactNotes: data.contactNotes || '',
-          isPublic: data.isPublic !== false
+          isPublic: data.isPublic !== false,
+          avatarUrl: data.avatarUrl || ''
         });
       }
     } catch (err) {
@@ -396,7 +428,8 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
           display_name: profile.displayName,
           discord_handle: profile.discordHandle,
           contact_notes: profile.contactNotes,
-          is_public: profile.isPublic
+          is_public: profile.isPublic,
+          avatar_url: profile.avatarUrl
         })
       });
       if (res.ok) {
@@ -1149,12 +1182,25 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
                 <div className="space-y-2">
                   {members.map((m) => (
                     <div key={m.id} className="p-3 rounded-xl bg-subtle border border-line flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <div className="text-sm font-semibold text-ink-primary">
-                          {m.displayName} <span className="text-xs text-ink-muted font-normal">@{m.username}</span>
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-full bg-surface border border-line overflow-hidden shrink-0 flex items-center justify-center">
+                          {m.avatarUrl ? (
+                            <img
+                              src={m.avatarUrl}
+                              alt={m.displayName}
+                              className="w-full h-full object-cover object-[50%_20%] scale-125"
+                            />
+                          ) : (
+                            <User size={18} className="text-ink-muted" />
+                          )}
                         </div>
-                        <div className="text-xs text-ink-secondary">
-                          {m.sharedCommunities.join(', ')} · {m.saleCount ?? m.manualSaleCount ?? 0} productos a la venta · {m.wishlistCount} en wishlist
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-ink-primary truncate">
+                            {m.displayName} <span className="text-xs text-ink-muted font-normal">@{m.username}</span>
+                          </div>
+                          <div className="text-xs text-ink-secondary">
+                            {m.sharedCommunities.join(', ')} · {m.saleCount ?? m.manualSaleCount ?? 0} productos a la venta · {m.wishlistCount} en wishlist
+                          </div>
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
@@ -1220,6 +1266,101 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
                     <span>/u/{currentUsername}</span>
                     <ExternalLink size={11} />
                   </a>
+                )}
+              </div>
+
+              {/* Legend Profile Avatar */}
+              <div className="p-3 rounded-xl bg-subtle border border-line space-y-2.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-14 h-14 rounded-full bg-surface border-2 border-[#B45309]/40 overflow-hidden shrink-0 flex items-center justify-center">
+                      {profile.avatarUrl ? (
+                        <img
+                          src={profile.avatarUrl}
+                          alt={selectedLegendName || 'Avatar'}
+                          className="w-full h-full object-cover object-[50%_20%] scale-125"
+                        />
+                      ) : (
+                        <User size={22} className="text-ink-muted" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-ink-secondary">Foto de perfil (Leyenda)</div>
+                      <div className="text-xs text-ink-primary font-medium truncate">
+                        {selectedLegendName || 'Sin foto seleccionada'}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {profile.avatarUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setProfile({ ...profile, avatarUrl: '' })}
+                        className="px-2.5 py-1.5 rounded-lg bg-surface border border-line hover:border-red-400 text-xs font-medium text-ink-secondary hover:text-red-500 cursor-pointer"
+                      >
+                        Quitar
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShowAvatarPicker((v) => !v)}
+                      className="px-3 py-1.5 rounded-lg bg-surface border border-line hover:border-[#B45309] text-xs font-semibold text-ink-primary cursor-pointer"
+                    >
+                      {showAvatarPicker ? 'Cerrar' : 'Elegir leyenda'}
+                    </button>
+                  </div>
+                </div>
+
+                {showAvatarPicker && (
+                  <div className="pt-2 border-t border-line space-y-2">
+                    <div className="relative">
+                      <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-muted" />
+                      <input
+                        type="text"
+                        value={legendSearch}
+                        onChange={(e) => setLegendSearch(e.target.value)}
+                        placeholder="Buscar leyenda (ej. Ahri, Jinx, Yasuo)..."
+                        className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-surface border border-line text-xs text-ink-primary outline-none focus:border-[#B45309]"
+                      />
+                    </div>
+                    {filteredLegendOptions.length === 0 ? (
+                      <p className="text-xs text-ink-muted py-2 text-center">No se encontraron leyendas.</p>
+                    ) : (
+                      <div className="max-h-60 overflow-y-auto grid grid-cols-4 sm:grid-cols-6 gap-2 pr-1">
+                        {filteredLegendOptions.map((leg) => {
+                          const isSelected = profile.avatarUrl === leg.image_url;
+                          return (
+                            <button
+                              key={leg.id}
+                              type="button"
+                              onClick={() => {
+                                setProfile({ ...profile, avatarUrl: leg.image_url });
+                                setShowAvatarPicker(false);
+                              }}
+                              title={leg.name}
+                              className={`group flex flex-col items-center gap-1 p-1 rounded-xl border transition-all cursor-pointer ${
+                                isSelected
+                                  ? 'border-[#B45309] bg-[#B45309]/10 ring-2 ring-[#B45309]/40'
+                                  : 'border-line bg-surface hover:border-[#B45309]/60'
+                              }`}
+                            >
+                              <div className="w-12 h-12 rounded-full overflow-hidden bg-subtle shrink-0">
+                                <img
+                                  src={leg.image_url}
+                                  alt={leg.name}
+                                  loading="lazy"
+                                  className="w-full h-full object-cover object-[50%_20%] scale-125 group-hover:scale-135 transition-transform"
+                                />
+                              </div>
+                              <span className="text-[10px] leading-tight text-ink-secondary text-center line-clamp-1 w-full">
+                                {leg.name.split(',')[0]}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
 
