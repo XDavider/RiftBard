@@ -9,6 +9,29 @@
  */
 export const CHANGELOG = [
   {
+    version: 'v3.2.0',
+    date: '2026-12-09',
+    title: 'Avatares de Leyenda, comunidad automática y vista previa social',
+    changes: [
+      {
+        type: 'feat',
+        text: 'Foto de perfil personalizable en Mi Perfil eligiendo entre las Leyendas únicas de Riftbound, centrada en su rostro y visible en Comunidad y en tu escaparate.'
+      },
+      {
+        type: 'feat',
+        text: 'Al compartir tu enlace de venta por WhatsApp o redes sociales, la imagen de vista previa muestra tu Leyenda con el logo de RiftBard en la esquina.'
+      },
+      {
+        type: 'feat',
+        text: 'Los nuevos usuarios registrados se unen automáticamente a la comunidad Riftbound A Coruña.'
+      },
+      {
+        type: 'improvement',
+        text: 'En el escaparate público de venta, los enlaces del proyecto RiftBard se muestran junto al logo principal, separados del Discord del vendedor.'
+      }
+    ]
+  },
+  {
     version: 'v3.1.1',
     date: '2026-12-04',
     title: 'Mejoras de navegación, Venta y Comunidad',

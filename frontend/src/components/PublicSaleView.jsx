@@ -783,8 +783,40 @@ export default function PublicSaleView({ username = null, onExitPublicMode = nul
                   Venta
                 </span>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FFFBEB] dark:bg-amber-950/50 text-[#92400E] dark:text-amber-300 border border-[#FDE68A] dark:border-amber-700/60 shrink-0">
-                  {typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'v3.1.0'}
+                  {typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'v3.2.0'}
                 </span>
+                <div className="hidden sm:flex items-center gap-1 pl-2 ml-1 border-l border-line">
+                  <a
+                    href={owner.instagramUrl || 'https://www.instagram.com/david_de_dora/'}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-6 h-6 rounded-md bg-gradient-to-tr from-[#f09433] via-[#dc2743] to-[#bc1888] text-white flex items-center justify-center hover:opacity-90 transition-opacity"
+                    title="Instagram del creador (RiftBard)"
+                    aria-label="Instagram del creador"
+                  >
+                    <Instagram size={12} />
+                  </a>
+                  <a
+                    href="https://github.com/XDavider/RiftBard"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-6 h-6 rounded-md bg-[#24292F] text-white flex items-center justify-center hover:opacity-90 transition-opacity"
+                    title="GitHub del proyecto RiftBard"
+                    aria-label="GitHub del proyecto RiftBard"
+                  >
+                    <Github size={12} />
+                  </a>
+                  <a
+                    href={owner.linkedinUrl || 'https://www.linkedin.com/in/david-bermudez-445785403'}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-6 h-6 rounded-md bg-[#0A66C2] text-white flex items-center justify-center hover:opacity-90 transition-opacity"
+                    title="LinkedIn del creador (RiftBard)"
+                    aria-label="LinkedIn del creador"
+                  >
+                    <Linkedin size={12} />
+                  </a>
+                </div>
               </div>
               <p className="text-[11px] text-ink-secondary truncate">
                 Catálogo de <strong className="text-ink-primary">{owner.displayName || 'David'}</strong> · {allCards.length} cartas
@@ -803,47 +835,14 @@ export default function PublicSaleView({ username = null, onExitPublicMode = nul
               {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
             </button>
 
-            <a
-              href={owner.instagramUrl || 'https://www.instagram.com/david_de_dora/'}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hidden sm:flex min-h-[40px] px-2.5 rounded-lg bg-gradient-to-tr from-[#f09433] via-[#dc2743] to-[#bc1888] text-white text-xs font-semibold items-center justify-center gap-1.5 hover:opacity-90 transition-opacity"
-              title="Instagram"
-            >
-              <Instagram size={15} />
-              <span className="hidden md:inline">Instagram</span>
-            </a>
-
-            <a
-              href="https://github.com/XDavider/RiftBard"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hidden sm:flex min-h-[40px] px-2.5 rounded-lg bg-[#24292F] text-white text-xs font-semibold items-center justify-center gap-1.5 hover:opacity-90 transition-opacity"
-              title="GitHub"
-            >
-              <Github size={15} />
-              <span className="hidden md:inline">GitHub</span>
-            </a>
-
-            <a
-              href={owner.linkedinUrl || 'https://www.linkedin.com/in/david-bermudez-445785403'}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hidden sm:flex min-h-[40px] px-2.5 rounded-lg bg-[#0A66C2] text-white text-xs font-semibold items-center justify-center gap-1.5 hover:opacity-90 transition-opacity"
-              title="LinkedIn"
-            >
-              <Linkedin size={15} />
-              <span className="hidden md:inline">LinkedIn</span>
-            </a>
-
             <button
               type="button"
               onClick={() => { navigator.clipboard.writeText(owner.discord || 'xdavider'); showToast(`Discord copiado: ${owner.discord || 'xdavider'}`); }}
               className="hidden sm:flex min-h-[40px] px-2.5 rounded-lg bg-[#5865F2] text-white text-xs font-semibold items-center justify-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer"
-              title="Copiar Discord"
+              title={`Copiar Discord del vendedor (${owner.discord || 'xdavider'})`}
             >
               <DiscordIcon size={15} />
-              <span className="hidden lg:inline">{owner.discord || 'xdavider'}</span>
+              <span className="hidden md:inline">{owner.discord || 'xdavider'}</span>
             </button>
 
             <button
@@ -866,37 +865,44 @@ export default function PublicSaleView({ username = null, onExitPublicMode = nul
         </div>
 
         {/* Branded Mobile Social Strip attached below header */}
-        <div className="sm:hidden border-t border-line bg-app/90 px-3 py-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          <a
-            href={owner.instagramUrl || 'https://www.instagram.com/david_de_dora/'}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex-1 min-h-[32px] px-2.5 rounded-lg bg-gradient-to-tr from-[#f09433] via-[#dc2743] to-[#bc1888] text-white text-[11px] font-semibold flex items-center justify-center gap-1 shrink-0"
-          >
-            <Instagram size={13} /> Instagram
-          </a>
-          <a
-            href="https://github.com/XDavider/RiftBard"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex-1 min-h-[32px] px-2.5 rounded-lg bg-[#24292F] text-white text-[11px] font-semibold flex items-center justify-center gap-1 shrink-0"
-          >
-            <Github size={13} /> GitHub
-          </a>
-          <a
-            href={owner.linkedinUrl || 'https://www.linkedin.com/in/david-bermudez-445785403'}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex-1 min-h-[32px] px-2.5 rounded-lg bg-[#0A66C2] text-white text-[11px] font-semibold flex items-center justify-center gap-1 shrink-0"
-          >
-            <Linkedin size={13} /> LinkedIn
-          </a>
+        <div className="sm:hidden border-t border-line bg-app/90 px-3 py-1.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="text-[10px] font-semibold text-ink-muted uppercase tracking-wide">Proyecto:</span>
+            <a
+              href={owner.instagramUrl || 'https://www.instagram.com/david_de_dora/'}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-7 h-7 rounded-lg bg-gradient-to-tr from-[#f09433] via-[#dc2743] to-[#bc1888] text-white flex items-center justify-center"
+              aria-label="Instagram del creador"
+            >
+              <Instagram size={13} />
+            </a>
+            <a
+              href="https://github.com/XDavider/RiftBard"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-7 h-7 rounded-lg bg-[#24292F] text-white flex items-center justify-center"
+              aria-label="GitHub del proyecto RiftBard"
+            >
+              <Github size={13} />
+            </a>
+            <a
+              href={owner.linkedinUrl || 'https://www.linkedin.com/in/david-bermudez-445785403'}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-7 h-7 rounded-lg bg-[#0A66C2] text-white flex items-center justify-center"
+              aria-label="LinkedIn del creador"
+            >
+              <Linkedin size={13} />
+            </a>
+          </div>
           <button
             type="button"
             onClick={() => { navigator.clipboard.writeText(owner.discord || 'xdavider'); showToast(`Discord copiado: ${owner.discord || 'xdavider'}`); }}
-            className="flex-1 min-h-[32px] px-2.5 rounded-lg bg-[#5865F2] text-white text-[11px] font-semibold flex items-center justify-center gap-1 shrink-0"
+            className="flex-1 max-w-[200px] min-h-[30px] px-2.5 rounded-lg bg-[#5865F2] text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 truncate"
           >
-            <DiscordIcon size={13} /> Discord
+            <DiscordIcon size={13} />
+            <span className="truncate">{owner.discord || 'xdavider'}</span>
           </button>
         </div>
       </header>
