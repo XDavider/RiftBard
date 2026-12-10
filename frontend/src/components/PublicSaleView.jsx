@@ -751,6 +751,18 @@ export default function PublicSaleView({ username = null, onExitPublicMode = nul
       <header className="sticky top-0 z-40 bg-surface/95 backdrop-blur-md border-b border-line">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+            {onExitPublicMode && (
+              <button
+                type="button"
+                onClick={onExitPublicMode}
+                className="w-9 h-9 sm:w-auto sm:min-h-[38px] sm:px-3 rounded-[10px] border border-line bg-subtle hover:bg-line text-ink-primary text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                title="Volver a la bóveda"
+                aria-label="Volver a la bóveda"
+              >
+                <ArrowLeft size={16} />
+                <span className="hidden sm:inline">Volver a la app</span>
+              </button>
+            )}
             <div className="w-9 h-9 rounded-[10px] bg-subtle border border-line flex items-center justify-center overflow-hidden p-0.5 shrink-0">
               <img src={appLogo} alt="RiftBard Logo" className="w-full h-full object-contain" />
             </div>
