@@ -1858,7 +1858,7 @@ async function handlePublicSale(req, res) {
     if (isPruebas) {
       res.setHeader('Cache-Control', 'private, no-store');
     } else {
-      res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=120, stale-while-revalidate=600');
+      res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=15, stale-while-revalidate=30');
     }
     res.json(payload);
   } catch (err) {

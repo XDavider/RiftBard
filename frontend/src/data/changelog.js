@@ -9,6 +9,37 @@
  */
 export const CHANGELOG = [
   {
+    version: 'v3.3.0',
+    date: '2026-12-11',
+    title: 'Velocidad, seguridad reforzada y navegación instantánea',
+    changes: [
+      {
+        type: 'improvement',
+        text: 'Carga inicial casi un 45% más ligera y logo optimizado para abrir RiftBard y los escaparates públicos mucho más rápido.'
+      },
+      {
+        type: 'improvement',
+        text: 'Cambiar entre Cartas, Mazos y Comunidad ahora es instantáneo sin volver a recargar tus datos cada vez.'
+      },
+      {
+        type: 'improvement',
+        text: 'Edición de colección, ventas y lista de deseos mucho más fluida y con menos consumo de red al sumar o restar varias copias seguidas.'
+      },
+      {
+        type: 'improvement',
+        text: 'Escaparates públicos de venta más rápidos cuando se comparten en grupos, reflejando tus cambios en cuestión de segundos.'
+      },
+      {
+        type: 'fix',
+        text: 'Corregido un fallo al pulsar sobre cartas en los carruseles de destacadas y lista de deseos.'
+      },
+      {
+        type: 'fix',
+        text: 'Aislamiento reforzado al cambiar de cuenta en el mismo navegador para evitar mezclar configuraciones de venta entre usuarios.'
+      }
+    ]
+  },
+  {
     version: 'v3.2.2',
     date: '2026-12-10',
     title: 'Menú móvil deslizable, perfil siempre visible y modal de miembros',
