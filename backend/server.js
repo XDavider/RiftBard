@@ -373,12 +373,23 @@ app.post('/api/auth/register', async (req, res) => {
       return res.status(409).json({ success: false, error: 'Ese nombre de usuario ya está en uso.' });
     }
 
+    const randomLegendRes = await client.query(
+      `SELECT image_url FROM cards
+       WHERE LOWER(card_type) = 'legend'
+         AND image_url IS NOT NULL
+         AND id NOT LIKE 'tcg:%'
+         AND name !~* '\\((Metal|Signature)\\)'
+       ORDER BY random()
+       LIMIT 1`
+    );
+    const defaultAvatarUrl = randomLegendRes.rows[0]?.image_url || '';
+
     const passwordHash = hashPassword(cleanPassword);
     const userRes = await client.query(
-      `INSERT INTO users (username, display_name, password_hash, role, discord_handle, informacion)
-       VALUES ($1, $2, $3, 'user', $4, $5)
-       RETURNING id, username, display_name, role, discord_handle`,
-      [cleanUsername, cleanDisplay, passwordHash, String(discord_handle || '').trim(), invite.label]
+      `INSERT INTO users (username, display_name, password_hash, role, discord_handle, informacion, avatar_url)
+       VALUES ($1, $2, $3, 'user', $4, $5, $6)
+       RETURNING id, username, display_name, role, discord_handle, avatar_url`,
+      [cleanUsername, cleanDisplay, passwordHash, String(discord_handle || '').trim(), invite.label, defaultAvatarUrl]
     );
     const newUser = userRes.rows[0];
 
