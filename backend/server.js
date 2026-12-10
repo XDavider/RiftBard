@@ -51,7 +51,7 @@ async function userDataVersion(userId) {
       (SELECT count(*)::text || ':' || COALESCE(max(updated_at)::text, '') || ':' || COALESCE(sum(normal_count + foil_count), 0)::text FROM user_collection WHERE user_id = $1) AS collection,
       (SELECT count(*)::text || ':' || COALESCE(max(updated_at)::text, '') || ':' || COALESCE(sum(sale_total), 0)::text FROM user_manual_sales WHERE user_id = $1) AS sales,
       (SELECT count(*)::text || ':' || COALESCE(max(created_at)::text, '') || ':' || COALESCE(sum(quantity), 0)::text FROM user_wishlist WHERE user_id = $1) AS wishlist,
-      (SELECT COALESCE(auto_sell_surplus::text, 'false') || ':' || COALESCE(keep_foil_priority::text, 'true') || ':' || COALESCE(avatar_url, '') FROM users WHERE id = $1) AS prefs
+      (SELECT COALESCE(auto_sell_surplus::text, 'false') || ':' || COALESCE(keep_foil_priority::text, 'true') || ':' || COALESCE(is_public::text, 'true') || ':' || COALESCE(display_name, '') || ':' || COALESCE(discord_handle, '') || ':' || COALESCE(contact_notes, '') || ':' || COALESCE(avatar_url, '') FROM users WHERE id = $1) AS prefs
   `, [userId]);
   return JSON.stringify(r.rows[0]);
 }
@@ -108,6 +108,10 @@ async function cached(key, ttlMs, loader, versionFn, versionCheckMs = VERSION_CH
   const version = await safeVersion(versionFn);
   const promise = loader();
   const entry = { expires: Date.now() + ttlMs, promise, version, checkedAt: Date.now() };
+  if (responseCache.size >= 500 && !responseCache.has(key)) {
+    const oldestKey = responseCache.keys().next().value;
+    if (oldestKey !== undefined) responseCache.delete(oldestKey);
+  }
   responseCache.set(key, entry);
   try {
     return await promise;
@@ -121,7 +125,7 @@ async function cached(key, ttlMs, loader, versionFn, versionCheckMs = VERSION_CH
 // Call after any write to collection / manual sales / wishlist
 function invalidateUserData(userId) {
   if (!userId) return;
-  for (const prefix of ['collection', 'wishlist', 'manualSales', 'publicSale', 'decks']) {
+  for (const prefix of ['collection', 'wishlist', 'manualSales', 'publicSale', 'decks', 'prefs']) {
     responseCache.delete(`${prefix}:${userId}`);
   }
 }
@@ -150,16 +154,15 @@ const app = express();
 
 // Whitelist-based CORS configuration
 const ALLOWED_ORIGIN_REGEX = /^https:\/\/(rift-?bard|riftbounddb)(-[a-z0-9-]+)?\.vercel\.app$/;
+const LOCAL_ORIGIN_REGEX = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+const LAN_ORIGIN_REGEX = /^http:\/\/(192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(:\d+)?$/;
 const corsOptions = {
   origin: (origin, callback) => {
     // Permit requests without origin (cURL, mobile webview, same-origin/internal proxy)
     if (!origin) return callback(null, true);
     if (
-      origin.includes('localhost') ||
-      origin.includes('127.0.0.1') ||
-      origin.startsWith('http://192.168.') ||
-      origin.startsWith('http://10.') ||
-      origin.startsWith('http://172.') ||
+      LOCAL_ORIGIN_REGEX.test(origin) ||
+      LAN_ORIGIN_REGEX.test(origin) ||
       origin === 'https://riftbard.vercel.app' ||
       ALLOWED_ORIGIN_REGEX.test(origin) ||
       (process.env.FRONTEND_URL && origin === process.env.FRONTEND_URL)
@@ -195,8 +198,15 @@ const PORT = process.env.PORT || 3001;
 // --- CARETAKER'S VAULT SECURITY ---
 const VAULT_USERNAME = (process.env.VAULT_USERNAME || 'XDavider').trim().toLowerCase();
 const VAULT_SECRET = process.env.VAULT_PASSWORD;
-// Derive consistent secret so serverless cold starts never invalidate sessions
-const TOKEN_SECRET = process.env.JWT_SECRET || (VAULT_SECRET ? VAULT_SECRET + '_vault_salt_secure' : 'riftbard_vault_static_secret_seed_2026');
+// Require explicit secret in production; in local dev fall back to an ephemeral random secret (never a hardcoded string)
+const CONFIGURED_TOKEN_SECRET = process.env.JWT_SECRET || (VAULT_SECRET ? VAULT_SECRET + '_vault_salt_secure' : null);
+if (!CONFIGURED_TOKEN_SECRET) {
+  if (process.env.VERCEL || process.env.NODE_ENV === 'production') {
+    throw new Error('CRITICAL: JWT_SECRET (o VAULT_PASSWORD) debe estar configurado en producción.');
+  }
+  console.warn('⚠️ [RiftBard] JWT_SECRET no configurado; usando secreto efímero solo para desarrollo local.');
+}
+const TOKEN_SECRET = CONFIGURED_TOKEN_SECRET || crypto.randomBytes(32).toString('hex');
 
 // Rate limiting against login brute-force attacks (in-memory per client IP)
 const loginAttempts = new Map();
@@ -298,12 +308,14 @@ function generateToken(payload = {}) {
 }
 
 function verifyToken(token) {
-  if (!token) return null;
+  if (!token || typeof token !== 'string') return null;
   const parts = token.split('.');
   if (parts.length !== 2) return null;
   const [payloadBase64, signature] = parts;
   const expectedSig = crypto.createHmac('sha256', TOKEN_SECRET).update(payloadBase64).digest('base64url');
-  if (signature !== expectedSig) return null;
+  const sigBuf = Buffer.from(signature, 'utf8');
+  const expectedBuf = Buffer.from(expectedSig, 'utf8');
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) return null;
   try {
     const payload = JSON.parse(Buffer.from(payloadBase64, 'base64url').toString('utf8'));
     if (payload.exp && Date.now() > payload.exp) return null;
@@ -687,6 +699,33 @@ app.get('/api/me', async (req, res) => {
   }
 });
 
+// Validate external image URLs against SSRF (blocks non-HTTPS, localhost, and private/metadata IP ranges)
+function isSafeExternalHttpsUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '::1' ||
+      host === '[::1]' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      /^127\./.test(host) ||
+      /^10\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^169\.254\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+      /^0\./.test(host)
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // PATCH /api/me - Update own profile
 app.patch('/api/me', async (req, res) => {
   if (req.user.role === 'guest') {
@@ -698,7 +737,15 @@ app.patch('/api/me', async (req, res) => {
     const rawAvatar = String(avatar_url || '').trim();
     if (rawAvatar === '') {
       cleanAvatarUrl = '';
-    } else if (/^https?:\/\//i.test(rawAvatar) && rawAvatar.length <= 1000) {
+    } else if (rawAvatar.length <= 1000 && isSafeExternalHttpsUrl(rawAvatar)) {
+      const supabaseUrl = (process.env.SUPABASE_URL || 'https://yzfdzunzhzbcoebmepvf.supabase.co').replace(/\/+$/, '');
+      const isOwnStorage = rawAvatar.startsWith(`${supabaseUrl}/storage/v1/object/public/`);
+      if (!isOwnStorage) {
+        const cardImgCheck = await pool.query('SELECT 1 FROM cards WHERE image_url = $1 LIMIT 1', [rawAvatar]);
+        if (cardImgCheck.rows.length === 0) {
+          return res.status(400).json({ error: 'El avatar debe corresponder a una carta válida del catálogo.' });
+        }
+      }
       cleanAvatarUrl = rawAvatar;
     } else {
       return res.status(400).json({ error: 'URL de avatar inválida.' });
@@ -729,6 +776,9 @@ app.patch('/api/me', async (req, res) => {
       ]
     );
     invalidateUserData(req.user.userId);
+    if (r.rows[0]?.username) {
+      responseCache.delete(`publicUser:${r.rows[0].username.toLowerCase()}`);
+    }
     invalidateMarketCache();
     res.json(r.rows[0]);
   } catch (err) {
@@ -1125,14 +1175,13 @@ app.get('/api/bootstrap', async (req, res) => {
 
     const userId = req.user.userId;
     const versionFn = () => userDataVersion(userId);
-    const [cards, collection, manualSales, wishlist, prefsRow] = await Promise.all([
+    const [cards, collection, manualSales, wishlist, saleSettings] = await Promise.all([
       cardsPromise,
       cached(`collection:${userId}`, USER_DATA_TTL_MS, async () => {
         const result = await pool.query(`
-          SELECT c.*, uc.normal_count, uc.foil_count 
-          FROM cards c
-          INNER JOIN user_collection uc ON c.id = uc.card_id
-          WHERE uc.user_id = $1 AND (uc.normal_count > 0 OR uc.foil_count > 0)
+          SELECT card_id AS id, normal_count, foil_count
+          FROM user_collection
+          WHERE user_id = $1 AND (normal_count > 0 OR foil_count > 0)
         `, [userId]);
         return result.rows;
       }, versionFn),
@@ -1149,22 +1198,22 @@ app.get('/api/bootstrap', async (req, res) => {
       }, versionFn),
       cached(`wishlist:${userId}`, USER_DATA_TTL_MS, async () => {
         const result = await pool.query(`
-          SELECT c.*, COALESCE(w.quantity, 1) as quantity, w.notes, w.created_at as desired_at
-          FROM user_wishlist w
-          JOIN cards c ON w.card_id = c.id
-          WHERE w.user_id = $1
-          ORDER BY w.created_at DESC
+          SELECT card_id AS id, COALESCE(quantity, 1) AS quantity, notes, created_at AS desired_at
+          FROM user_wishlist
+          WHERE user_id = $1
+          ORDER BY created_at DESC
         `, [userId]);
         return result.rows;
       }, versionFn),
-      pool.query('SELECT auto_sell_surplus, keep_foil_priority FROM users WHERE id = $1', [userId])
+      cached(`prefs:${userId}`, USER_DATA_TTL_MS, async () => {
+        const prefsRow = await pool.query('SELECT auto_sell_surplus, keep_foil_priority FROM users WHERE id = $1', [userId]);
+        const userPrefs = prefsRow.rows[0] || {};
+        return {
+          autoSellSurplus: Boolean(userPrefs.auto_sell_surplus),
+          keepFoilPriority: userPrefs.keep_foil_priority !== false
+        };
+      }, versionFn)
     ]);
-
-    const userPrefs = prefsRow.rows[0] || {};
-    const saleSettings = {
-      autoSellSurplus: Boolean(userPrefs.auto_sell_surplus),
-      keepFoilPriority: userPrefs.keep_foil_priority !== false
-    };
 
     res.json({
       user: authUser,
@@ -1211,7 +1260,7 @@ app.get('/api/cards', async (req, res) => {
         const r = await pool.query('SELECT * FROM cards ORDER BY name ASC');
         return r.rows;
       }, cardsVersion);
-      res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=3600');
+      res.set('Cache-Control', 'private, max-age=300, stale-while-revalidate=3600');
       return res.json(allCards);
     }
 
@@ -1287,10 +1336,9 @@ app.get('/api/collection', async (req, res) => {
   try {
     const rows = await cached(`collection:${userId}`, USER_DATA_TTL_MS, async () => {
       const result = await pool.query(`
-        SELECT c.*, uc.normal_count, uc.foil_count 
-        FROM cards c
-        INNER JOIN user_collection uc ON c.id = uc.card_id
-        WHERE uc.user_id = $1 AND (uc.normal_count > 0 OR uc.foil_count > 0)
+        SELECT card_id AS id, normal_count, foil_count
+        FROM user_collection
+        WHERE user_id = $1 AND (normal_count > 0 OR foil_count > 0)
       `, [userId]);
       return result.rows;
     }, () => userDataVersion(userId));
@@ -1314,8 +1362,8 @@ app.post('/api/collection/update', async (req, res) => {
   }
 
   try {
-    let finalNormal = normal_count || 0;
-    let finalFoil = foil_count || 0;
+    let finalNormal = Math.max(0, parseInt(normal_count, 10) || 0);
+    let finalFoil = Math.max(0, parseInt(foil_count, 10) || 0);
 
     const cardRes = await pool.query('SELECT rarity, card_type FROM cards WHERE id = $1', [card_id]);
     if (cardRes.rows.length > 0) {
@@ -1724,11 +1772,10 @@ app.get('/api/wishlist', async (req, res) => {
   try {
     const rows = await cached(`wishlist:${userId}`, USER_DATA_TTL_MS, async () => {
       const result = await pool.query(`
-        SELECT c.*, COALESCE(w.quantity, 1) as quantity, w.notes, w.created_at as desired_at
-        FROM user_wishlist w
-        JOIN cards c ON w.card_id = c.id
-        WHERE w.user_id = $1
-        ORDER BY w.created_at DESC
+        SELECT card_id AS id, COALESCE(quantity, 1) AS quantity, notes, created_at AS desired_at
+        FROM user_wishlist
+        WHERE user_id = $1
+        ORDER BY created_at DESC
       `, [userId]);
       return result.rows;
     }, () => userDataVersion(userId));
@@ -1946,7 +1993,8 @@ async function buildPublicSalePayload(userRow) {
 // GET /api/public/sale (Legacy default -> XDavider) and /api/public/sale/:username (Per-user public showcase)
 async function handlePublicSale(req, res) {
   const targetUsername = (req.params.username || 'XDavider').trim();
-  if (targetUsername.toLowerCase() === 'pruebas') {
+  const isPruebas = targetUsername.toLowerCase() === 'pruebas';
+  if (isPruebas) {
     const authHeader = req.headers['authorization'];
     const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
     const viewer = verifyToken(token);
@@ -1955,20 +2003,31 @@ async function handlePublicSale(req, res) {
     }
   }
   try {
-    const userRes = await pool.query(
-      'SELECT id, username, display_name, discord_handle, contact_notes, is_public, auto_sell_surplus, keep_foil_priority, avatar_url FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1',
-      [targetUsername]
+    const userRow = await cached(
+      `publicUser:${targetUsername.toLowerCase()}`,
+      60 * 1000,
+      async () => {
+        const userRes = await pool.query(
+          'SELECT id, username, display_name, discord_handle, contact_notes, is_public, auto_sell_surplus, keep_foil_priority, avatar_url FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1',
+          [targetUsername]
+        );
+        return userRes.rows[0] || null;
+      }
     );
-    if (userRes.rows.length === 0 || !userRes.rows[0].is_public) {
+    if (!userRow || !userRow.is_public) {
       return res.status(404).json({ error: 'Perfil público no encontrado' });
     }
-    const userRow = userRes.rows[0];
     const payload = await cached(
       `publicSale:${userRow.id}`,
       USER_DATA_TTL_MS,
       () => buildPublicSalePayload(userRow),
       () => userDataVersion(userRow.id)
     );
+    if (isPruebas) {
+      res.setHeader('Cache-Control', 'private, no-store');
+    } else {
+      res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=120, stale-while-revalidate=600');
+    }
     res.json(payload);
   } catch (err) {
     console.error('Error fetching public sale:', err);
@@ -2094,14 +2153,29 @@ async function handlePublicSaleOg(req, res) {
   res.status(200).send(html);
 }
 
+const MAX_OG_AVATAR_BYTES = 5 * 1024 * 1024; // 5 MB cap
+
 async function buildPublicSaleOgImageBuffer(avatarUrl, logoPath) {
+  if (!isSafeExternalHttpsUrl(avatarUrl)) {
+    throw new Error('Blocked unsafe avatar URL');
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 6000);
   let avatarBuf;
   try {
-    const imgRes = await fetch(avatarUrl, { signal: controller.signal });
+    const imgRes = await fetch(avatarUrl, { signal: controller.signal, redirect: 'follow' });
     if (!imgRes.ok) throw new Error(`Avatar fetch failed: ${imgRes.status}`);
+    if (imgRes.url && !isSafeExternalHttpsUrl(imgRes.url)) {
+      throw new Error('Blocked unsafe avatar redirect');
+    }
+    const contentLength = parseInt(imgRes.headers.get('content-length') || '0', 10);
+    if (contentLength > MAX_OG_AVATAR_BYTES) {
+      throw new Error('Avatar image exceeds max allowed size');
+    }
     avatarBuf = Buffer.from(await imgRes.arrayBuffer());
+    if (avatarBuf.length > MAX_OG_AVATAR_BYTES) {
+      throw new Error('Avatar image exceeds max allowed size');
+    }
   } finally {
     clearTimeout(timer);
   }

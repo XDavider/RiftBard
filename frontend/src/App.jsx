@@ -830,7 +830,7 @@ function App() {
 
     return (
       <article
-        onClick={() => setSelectedCard(card)}
+        onClick={() => setSelectedCardForModal(card)}
         className={`relative group rounded-xl overflow-hidden bg-subtle border border-line hover:border-[#B45309] cursor-pointer select-none transition-all duration-200 active:scale-[0.98] ${isBattlefield ? 'aspect-[88/63]' : 'aspect-[2.5/3.5]'
           }`}
         title="Toca para ver detalles o arrastra para reordenar"
@@ -859,7 +859,7 @@ function App() {
           onTouchStart={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
-            setSelectedCard(card);
+            setSelectedCardForModal(card);
           }}
           className="absolute top-1.5 left-1.5 z-30 min-w-[28px] min-h-[28px] rounded-full bg-black/65 hover:bg-black/85 text-white border border-white/20 flex items-center justify-center transition-opacity opacity-90 sm:opacity-0 sm:group-hover:opacity-100 cursor-pointer shadow"
           title="Ver carta en 3D"
@@ -985,45 +985,19 @@ function App() {
       return;
     }
 
-    let localSales = {};
-    try {
-      const saved = localStorage.getItem('riftbard_manual_sales');
-      if (saved) localSales = JSON.parse(saved);
-    } catch { }
-
+    // Server is the single source of truth for authenticated accounts;
+    // never merge/re-upload localStorage from a potentially different user.
     const validCardIdSet = new Set((cardsList || []).map(c => c.id));
-    const filteredLocalSales = {};
-    Object.entries(localSales).forEach(([id, data]) => {
+    const sanitizedServer = {};
+    Object.entries(serverMap || {}).forEach(([id, data]) => {
       if (validCardIdSet.size === 0 || validCardIdSet.has(id)) {
-        filteredLocalSales[id] = data;
+        sanitizedServer[id] = data;
       }
     });
 
-    const merged = { ...filteredLocalSales, ...(serverMap || {}) };
-
-    if (validCardIdSet.size > 0) {
-      const localEntries = Object.entries(filteredLocalSales);
-      if (localEntries.length > 0) {
-        const missingOnServer = localEntries.filter(([k]) => (serverMap || {})[k] === undefined && validCardIdSet.has(k));
-        if (missingOnServer.length > 0) {
-          const payloadSales = {};
-          missingOnServer.forEach(([k, v]) => { payloadSales[k] = v; });
-          const token = localStorage.getItem('riftbard_vault_token') || sessionStorage.getItem('riftbard_vault_token');
-          fetch(`${API_URL}/sales/manual/batch`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-            },
-            body: JSON.stringify({ sales: payloadSales })
-          }).catch(e => console.warn('Could not batch sync manual sales to server:', e));
-        }
-      }
-    }
-
-    setManualSales(merged);
+    setManualSales(sanitizedServer);
     try {
-      localStorage.setItem('riftbard_manual_sales', JSON.stringify(merged));
+      localStorage.setItem('riftbard_manual_sales', JSON.stringify(sanitizedServer));
     } catch { }
   };
 
@@ -1074,7 +1048,7 @@ function App() {
         }
       }
 
-      if (userRole === 'guest') {
+      if ((data.user?.role || userRole) === 'guest') {
         try {
           const storedCol = sessionStorage.getItem('riftbard_guest_collection');
           setCollection(storedCol ? JSON.parse(storedCol) : {});
@@ -1285,6 +1259,8 @@ function App() {
     localStorage.removeItem('riftbard_vault_token');
     localStorage.removeItem('riftbard_user_role');
     localStorage.removeItem('riftbard_username');
+    localStorage.removeItem('riftbard_manual_sales');
+    localStorage.removeItem('riftbard_sale_settings');
     sessionStorage.removeItem('riftbard_vault_token');
     sessionStorage.removeItem('riftbard_user_role');
     sessionStorage.removeItem('riftbard_username');
@@ -1292,19 +1268,21 @@ function App() {
     sessionStorage.removeItem('riftbard_guest_decks');
     sessionStorage.removeItem('riftbard_guest_manual_sales');
     sessionStorage.removeItem('riftbard_guest_wishlist');
+    sessionStorage.removeItem('riftbard_guest_sale_settings');
     setIsAuthenticated(false);
     setUserRole('user');
     setCurrentUsername('');
     setCollection({});
     setManualSales({});
     setWishlist({});
+    setSaleSettings({ autoSellSurplus: false, keepFoilPriority: true });
   };
 
   useEffect(() => {
     if (isAuthenticated && !isPublicSaleMode) {
       fetchBootstrap();
     }
-  }, [isAuthenticated, userRole, isPublicSaleMode]);
+  }, [isAuthenticated, isPublicSaleMode]);
 
   // Auto-open interactive tutorial for first-time users
   useEffect(() => {
