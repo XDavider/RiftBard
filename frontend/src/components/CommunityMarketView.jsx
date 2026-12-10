@@ -37,6 +37,7 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
   const [communities, setCommunities] = useState([]);
   const [selectedCommunityId, setSelectedCommunityId] = useState('');
   const [loadingCommunities, setLoadingCommunities] = useState(false);
+  const [communitiesLoaded, setCommunitiesLoaded] = useState(false);
 
   // Join / Create community modals
   const [showJoinBox, setShowJoinBox] = useState(false);
@@ -152,6 +153,7 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
       console.error('Error fetching communities:', err);
     } finally {
       setLoadingCommunities(false);
+      setCommunitiesLoaded(true);
     }
   };
 
@@ -244,13 +246,13 @@ export default function CommunityMarketView({ apiUrl, allCards = [], userRole, c
   }, [isGuest]);
 
   useEffect(() => {
-    if (isGuest) return;
+    if (isGuest || !communitiesLoaded) return;
     if (subTab === 'matches') fetchMatches(selectedCommunityId);
     if (subTab === 'members') fetchMembers(selectedCommunityId);
     if (subTab === 'tracker' && selectedCard) {
       loadCardMarket(selectedCard, selectedCommunityId);
     }
-  }, [subTab, selectedCommunityId]);
+  }, [subTab, selectedCommunityId, communitiesLoaded]);
 
   const loadCardMarket = async (card, commId = selectedCommunityId, scrollToResults = false) => {
     if (!card || isGuest) return;

@@ -537,32 +537,33 @@ export default function DeckManager({
         const filteredNew = newSampleDecks.filter(d => !existingNames.has(d.name));
         const toSave = filteredNew.length > 0 ? filteredNew : newSampleDecks;
 
-        let savedAny = false;
-        for (const deckObj of toSave) {
-          try {
-            const payload = {
-              name: deckObj.name,
-              description: deckObj.description,
-              legend_id: deckObj.legend_id,
-              champion_id: deckObj.champion_id,
-              cards: (deckObj.cards || []).map(c => ({
-                card_id: c.card_id,
-                section: c.section,
-                quantity: c.quantity
-              }))
-            };
-            const res = await fetch(`${API_URL}/decks`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(payload)
-            });
-            if (res.ok) {
-              savedAny = true;
+        const results = await Promise.all(
+          toSave.map(async (deckObj) => {
+            try {
+              const payload = {
+                name: deckObj.name,
+                description: deckObj.description,
+                legend_id: deckObj.legend_id,
+                champion_id: deckObj.champion_id,
+                cards: (deckObj.cards || []).map(c => ({
+                  card_id: c.card_id,
+                  section: c.section,
+                  quantity: c.quantity
+                }))
+              };
+              const res = await fetch(`${API_URL}/decks`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+              });
+              return res.ok;
+            } catch (saveErr) {
+              console.error('Error saving sample deck to backend:', deckObj.name, saveErr);
+              return false;
             }
-          } catch (saveErr) {
-            console.error('Error saving sample deck to backend:', deckObj.name, saveErr);
-          }
-        }
+          })
+        );
+        const savedAny = results.some(Boolean);
 
         if (savedAny) {
           await fetchDecks();
@@ -852,12 +853,12 @@ export default function DeckManager({
         return (a.position || 0) - (b.position || 0);
       }));
 
-      await fetch(`${API_URL}/decks/${id}/favorite`, {
+      const res = await fetch(`${API_URL}/decks/${id}/favorite`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ favorite: !currentFavorite })
       });
-      fetchDecks();
+      if (!res.ok) fetchDecks();
     } catch (err) {
       console.error(err);
       fetchDecks();

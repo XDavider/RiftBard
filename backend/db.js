@@ -12,7 +12,7 @@ const isLocalDb =
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  max: Number(process.env.PG_POOL_MAX) || 5,
+  max: Number(process.env.PG_POOL_MAX) || (process.env.VERCEL ? 2 : 5),
   idleTimeoutMillis: 10000,
   connectionTimeoutMillis: 10000,
   ssl: isLocalDb

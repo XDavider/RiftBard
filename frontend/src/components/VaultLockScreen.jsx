@@ -3,7 +3,7 @@ import {
   ShieldCheck, Lock, Unlock, Eye, EyeOff, Sparkles, AlertCircle, ArrowRight, User, Compass,
   Github, Linkedin, Instagram, Code2, Check, UserPlus, KeyRound
 } from 'lucide-react';
-import appLogo from '../assets/logo.png';
+import appLogo from '../assets/logo.webp';
 
 const DiscordIcon = ({ className = "w-3.5 h-3.5" }) => (
   <svg className={className} viewBox="0 0 24 24" fill="currentColor">

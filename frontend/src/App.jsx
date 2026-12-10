@@ -1,17 +1,24 @@
-import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback, useDeferredValue, lazy, Suspense } from 'react';
 import Card, { isAlwaysFoil, isAutoSurplusRarity, isCommonRune, getPlaysetTarget, isPromoCard } from './components/Card';
-import DeckManager from './components/DeckManager';
-import CardDetailModal from './components/CardDetailModal';
 import VaultLockScreen from './components/VaultLockScreen';
-import PublicSaleView from './components/PublicSaleView';
-import CommunityMarketView from './components/CommunityMarketView';
 import AddCustomItemModal, { PREDEFINED_EXPANSIONS } from './components/AddCustomItemModal';
-import CardmarketImportModal from './components/CardmarketImportModal';
 import LoopingCarousel from './components/LoopingCarousel';
 import TutorialModal, { TUTORIAL_STORAGE_KEY } from './components/TutorialModal';
-import ChangelogModal from './components/ChangelogModal';
-import SyncReviewModal from './components/SyncReviewModal';
-import appLogo from './assets/logo.png';
+import appLogo from './assets/logo.webp';
+
+const DeckManager = lazy(() => import('./components/DeckManager'));
+const CardDetailModal = lazy(() => import('./components/CardDetailModal'));
+const PublicSaleView = lazy(() => import('./components/PublicSaleView'));
+const CommunityMarketView = lazy(() => import('./components/CommunityMarketView'));
+const CardmarketImportModal = lazy(() => import('./components/CardmarketImportModal'));
+const ChangelogModal = lazy(() => import('./components/ChangelogModal'));
+const SyncReviewModal = lazy(() => import('./components/SyncReviewModal'));
+
+const LazyFallback = () => (
+  <div className="flex flex-1 min-h-[240px] w-full items-center justify-center bg-app">
+    <div className="w-8 h-8 rounded-full border-4 border-[#B45309]/20 border-t-[#B45309] animate-spin" />
+  </div>
+);
 import {
   Search, Filter, Layers, Database, X, Plus,
   ChevronDown, RotateCcw, Check, ArrowUpDown, Flame, BookOpen,
@@ -177,19 +184,6 @@ function App() {
   const [superTypes, setSuperTypes] = useState([]);
   const [expansions, setExpansions] = useState([]);
   const [keywords, setKeywords] = useState([]);
-  const [tags, setTags] = useState([]);
-  const availableTags = useMemo(() => {
-    const tagSet = new Set();
-    allCards.forEach(c => {
-      if (c.tags) {
-        c.tags.split(',').forEach(t => {
-          const trimmed = t.trim();
-          if (trimmed) tagSet.add(trimmed);
-        });
-      }
-    });
-    return Array.from(tagSet).sort();
-  }, [allCards]);
   const [sortBy, setSortBy] = useState('Name');
   const [groupBy, setGroupBy] = useState('None');
 
@@ -302,14 +296,26 @@ function App() {
 
   const collectionRef = useRef(collection);
   collectionRef.current = collection;
+  const allCardsRef = useRef(allCards);
+  allCardsRef.current = allCards;
+  const wishlistRef = useRef(wishlist);
+  wishlistRef.current = wishlist;
   const collectionDebounceTimers = useRef({});
+  const wishlistDebounceTimers = useRef({});
+  const manualSaleDebounceTimers = useRef({});
 
   useEffect(() => {
     return () => {
       Object.values(collectionDebounceTimers.current).forEach(t => clearTimeout(t));
+      Object.values(wishlistDebounceTimers.current).forEach(t => clearTimeout(t));
+      Object.values(manualSaleDebounceTimers.current).forEach(t => clearTimeout(t));
     };
   }, []);
-  const [mainTab, setMainTab] = useState('cards'); // 'cards' or 'decks'
+  const [mainTab, setMainTab] = useState('cards'); // 'cards' | 'decks' | 'community'
+  const [visitedTabs, setVisitedTabs] = useState({ cards: true, decks: false, community: false });
+  useEffect(() => {
+    setVisitedTabs(prev => (prev[mainTab] ? prev : { ...prev, [mainTab]: true }));
+  }, [mainTab]);
   const [isEditingDeck, setIsEditingDeck] = useState(false);
   const [isPreviewingDeck, setIsPreviewingDeck] = useState(false);
 
@@ -472,11 +478,14 @@ function App() {
     };
   }, [allCards]);
 
+  const deferredSearch = useDeferredValue(search);
+
   const cards = useMemo(() => {
     const legendPrefixes = new Set(allCards.filter(c => c.card_type === 'Legend').map(c => c.name.split(/[-–,]/)[0].trim()));
+    const searchLower = deferredSearch.toLowerCase();
 
     return allCards.filter(c => {
-      if (search && !c.name.toLowerCase().includes(search.toLowerCase())) return false;
+      if (searchLower && !c.name.toLowerCase().includes(searchLower)) return false;
       if (rarity && c.rarity?.toLowerCase() !== rarity.toLowerCase()) return false;
       if (cost && c.energy_cost !== parseInt(cost)) return false;
       if (type.length > 0 && !type.some(t => c.card_type?.includes(t))) return false;
@@ -505,11 +514,6 @@ function App() {
         if (!keywords.some(k => cardKws.includes(k.toLowerCase()))) return false;
       }
 
-      if (tags.length > 0) {
-        const cardTags = (c.tags || []).map(t => t.name.toLowerCase());
-        if (!tags.some(t => cardTags.includes(t.toLowerCase()))) return false;
-      }
-
       return true;
     }).sort((a, b) => {
       if (sortBy === 'Name') return a.name.localeCompare(b.name);
@@ -520,7 +524,7 @@ function App() {
       }
       return 0;
     });
-  }, [allCards, search, rarity, cost, type, domain, domainMatchMode, superTypes, expansions, keywords, tags, sortBy]);
+  }, [allCards, deferredSearch, rarity, cost, type, domain, domainMatchMode, superTypes, expansions, keywords, sortBy]);
 
   const getCardSaleData = (card, userCard) => {
     if (!card || !userCard) return null;
@@ -881,7 +885,7 @@ function App() {
     );
   };
 
-  const getGroupedCards = () => {
+  const groupedCards = useMemo(() => {
     if (groupBy === 'None') return { 'All Cards': displayedCards.slice(0, visibleCount) };
 
     const groups = {};
@@ -895,7 +899,7 @@ function App() {
       groups[key].push(c);
     });
     return groups;
-  };
+  }, [displayedCards, groupBy, visibleCount]);
 
   const fetchCards = async () => {
     try {
@@ -1097,14 +1101,15 @@ function App() {
     }
   };
 
-  const handleSetWishlistCount = async (cardId, newCount) => {
+  const handleSetWishlistCount = useCallback((cardId, newCount) => {
     const qty = Math.max(0, parseInt(newCount, 10) || 0);
-    const updated = { ...wishlist };
+    const updated = { ...wishlistRef.current };
     if (qty === 0) {
       delete updated[cardId];
     } else {
       updated[cardId] = qty;
     }
+    wishlistRef.current = updated;
     setWishlist(updated);
 
     if (userRole === 'guest') {
@@ -1116,20 +1121,27 @@ function App() {
       return;
     }
 
-    try {
-      const token = localStorage.getItem('riftbard_vault_token') || sessionStorage.getItem('riftbard_vault_token');
-      const headers = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
-
-      await fetch(`${API_URL}/wishlist`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ card_id: cardId, desired: qty > 0, quantity: qty })
-      });
-    } catch (err) {
-      console.warn("Failed to sync wishlist to backend:", err);
+    if (wishlistDebounceTimers.current[cardId]) {
+      clearTimeout(wishlistDebounceTimers.current[cardId]);
     }
-  };
+    wishlistDebounceTimers.current[cardId] = setTimeout(async () => {
+      try {
+        const token = localStorage.getItem('riftbard_vault_token') || sessionStorage.getItem('riftbard_vault_token');
+        const headers = { 'Content-Type': 'application/json' };
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+
+        await fetch(`${API_URL}/wishlist`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ card_id: cardId, desired: qty > 0, quantity: qty })
+        });
+      } catch (err) {
+        console.warn("Failed to sync wishlist to backend:", err);
+      } finally {
+        delete wishlistDebounceTimers.current[cardId];
+      }
+    }, 350);
+  }, [userRole]);
 
   const handleToggleSaleSetting = async (settingKey) => {
     const nextSettings = {
@@ -1230,14 +1242,15 @@ function App() {
     setTimeout(() => setImportFeedback(null), 4500);
   };
 
-  const handleToggleWishlist = async (cardId) => {
-    const cur = typeof wishlist[cardId] === 'number' ? wishlist[cardId] : (wishlist[cardId] ? 1 : 0);
+  const handleToggleWishlist = useCallback((cardId) => {
+    const curVal = wishlistRef.current[cardId];
+    const cur = typeof curVal === 'number' ? curVal : (curVal ? 1 : 0);
     if (cur > 0) {
-      await handleSetWishlistCount(cardId, 0);
+      handleSetWishlistCount(cardId, 0);
     } else {
-      await handleSetWishlistCount(cardId, 1);
+      handleSetWishlistCount(cardId, 1);
     }
-  };
+  }, [handleSetWishlistCount]);
 
   const handleUnlockSuccess = (token, role = 'user', username = '') => {
     setIsAuthenticated(true);
@@ -1276,6 +1289,8 @@ function App() {
     setManualSales({});
     setWishlist({});
     setSaleSettings({ autoSellSurplus: false, keepFoilPriority: true });
+    setMainTab('cards');
+    setVisitedTabs({ cards: true, decks: false, community: false });
   };
 
   useEffect(() => {
@@ -1298,7 +1313,7 @@ function App() {
     }
   }, [isAuthenticated, isPublicSaleMode]);
 
-  const handleUpdateCollection = (cardId, normalCount, foilCount) => {
+  const handleUpdateCollection = useCallback((cardId, normalCount, foilCount) => {
     const updated = {
       ...collectionRef.current,
       [cardId]: { normal_count: normalCount, foil_count: foilCount }
@@ -1334,12 +1349,12 @@ function App() {
         delete collectionDebounceTimers.current[cardId];
       }
     }, 350);
-  };
+  }, [userRole]);
 
-  const handleToggleManualSale = (cardId, onSale) => {
+  const handleToggleManualSale = useCallback((cardId, onSale) => {
     setManualSales(prev => {
       const userCard = collectionRef.current[cardId] || { normal_count: 0, foil_count: 0 };
-      const card = allCards.find(c => c.id === cardId);
+      const card = allCardsRef.current.find(c => c.id === cardId);
       const targetKeep = getPlaysetTarget(card);
       const total = (userCard.normal_count || 0) + (userCard.foil_count || 0);
       const defaultQty = total > targetKeep ? (total - targetKeep) : 1;
@@ -1386,12 +1401,12 @@ function App() {
 
       return updated;
     });
-  };
+  }, [userRole]);
 
-  const handleToggleFeaturedSale = (cardId, featured) => {
+  const handleToggleFeaturedSale = useCallback((cardId, featured) => {
     setManualSales(prev => {
       const userCard = collectionRef.current[cardId] || { normal_count: 0, foil_count: 0 };
-      const card = allCards.find(c => c.id === cardId);
+      const card = allCardsRef.current.find(c => c.id === cardId);
       const targetKeep = getPlaysetTarget(card);
       const isAuto = isAutoSurplusRarity(card);
       const total = (userCard.normal_count || 0) + (userCard.foil_count || 0);
@@ -1441,24 +1456,25 @@ function App() {
 
       return updated;
     });
-  };
+  }, [userRole]);
 
-  const handleAdjustManualSale = (cardId, delta) => {
+  const handleAdjustManualSale = useCallback((cardId, delta) => {
     setManualSales(prev => {
       const userCard = collectionRef.current[cardId] || { normal_count: 0, foil_count: 0 };
-      const card = allCards.find(c => c.id === cardId);
+      const card = allCardsRef.current.find(c => c.id === cardId);
       const targetKeep = getPlaysetTarget(card);
       const total = (userCard.normal_count || 0) + (userCard.foil_count || 0);
       const current = prev[cardId] || { onSale: true, saleTotal: 1 };
       const curQty = current.saleTotal !== undefined ? current.saleTotal : (total > targetKeep ? total - targetKeep : 1);
       const nextQty = Math.max(1, Math.min(total, curQty + delta));
+      const nextFeatured = current.featured || false;
       const updated = {
         ...prev,
         [cardId]: {
           ...current,
           onSale: true,
           saleTotal: nextQty,
-          featured: current.featured || false
+          featured: nextFeatured
         }
       };
       if (userRole === 'guest') {
@@ -1474,25 +1490,33 @@ function App() {
           console.error("Error saving manual sales:", err);
         }
 
-        const token = localStorage.getItem('riftbard_vault_token') || sessionStorage.getItem('riftbard_vault_token');
-        const headers = { 'Content-Type': 'application/json' };
-        if (token) headers['Authorization'] = `Bearer ${token}`;
+        if (manualSaleDebounceTimers.current[cardId]) {
+          clearTimeout(manualSaleDebounceTimers.current[cardId]);
+        }
+        manualSaleDebounceTimers.current[cardId] = setTimeout(() => {
+          const token = localStorage.getItem('riftbard_vault_token') || sessionStorage.getItem('riftbard_vault_token');
+          const headers = { 'Content-Type': 'application/json' };
+          if (token) headers['Authorization'] = `Bearer ${token}`;
 
-        fetch(`${API_URL}/sales/manual`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            card_id: cardId,
-            on_sale: true,
-            sale_total: nextQty,
-            featured: current.featured || false
-          })
-        }).catch(err => console.warn("Failed to sync manual sale to backend:", err));
+          fetch(`${API_URL}/sales/manual`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              card_id: cardId,
+              on_sale: true,
+              sale_total: nextQty,
+              featured: nextFeatured
+            })
+          }).catch(err => console.warn("Failed to sync manual sale to backend:", err))
+            .finally(() => {
+              delete manualSaleDebounceTimers.current[cardId];
+            });
+        }, 350);
       }
 
       return updated;
     });
-  };
+  }, [userRole]);
 
   const handleShareSaleLink = () => {
     const sharePath = currentUsername ? `/u/${encodeURIComponent(currentUsername)}` : '/venta';
@@ -1558,7 +1582,6 @@ function App() {
     setSuperTypes([]);
     setExpansions([]);
     setKeywords([]);
-    setTags([]);
     setSortBy('Name');
     setGroupBy('None');
   };
@@ -1570,20 +1593,22 @@ function App() {
 
   const completionPercentage = allCards.length > 0 ? ((uniqueCardsOwned / allCards.length) * 100).toFixed(1) : 0;
 
-  const advancedFiltersCount = (rarity ? 1 : 0) + (cost ? 1 : 0) + type.length + domain.length + superTypes.length + expansions.length + keywords.length + tags.length + (sortBy !== 'Name' ? 1 : 0) + (groupBy !== 'None' ? 1 : 0);
+  const advancedFiltersCount = (rarity ? 1 : 0) + (cost ? 1 : 0) + type.length + domain.length + superTypes.length + expansions.length + keywords.length + (sortBy !== 'Name' ? 1 : 0) + (groupBy !== 'None' ? 1 : 0);
 
   if (isPublicSaleMode) {
     return (
-      <PublicSaleView
-        username={publicSaleUsername}
-        onExitPublicMode={() => {
-          setIsPublicSaleMode(false);
-          setPublicSaleUsername(null);
-          if (window.history.pushState) {
-            window.history.pushState({}, '', '/');
-          }
-        }}
-      />
+      <Suspense fallback={<LazyFallback />}>
+        <PublicSaleView
+          username={publicSaleUsername}
+          onExitPublicMode={() => {
+            setIsPublicSaleMode(false);
+            setPublicSaleUsername(null);
+            if (window.history.pushState) {
+              window.history.pushState({}, '', '/');
+            }
+          }}
+        />
+      </Suspense>
     );
   }
 
@@ -1604,9 +1629,8 @@ function App() {
 
 
 
-      {/* Main Content Area */}
-      {mainTab === 'cards' ? (
-        <main className="w-full min-w-0 flex-1 flex flex-col h-screen overflow-hidden relative pb-16 md:pb-0">
+      {/* Main Content Area (keep visited tabs mounted so switching never refetches) */}
+      <main className={`w-full min-w-0 flex-1 flex-col h-screen overflow-hidden relative pb-16 md:pb-0 ${mainTab === 'cards' ? 'flex' : 'hidden'}`}>
 
           {/* Topbar Header */}
           <header className="border-b border-line px-3 sm:px-6 py-2.5 sm:py-3 sticky top-0 z-30 flex flex-col gap-2.5 bg-surface/95 backdrop-blur-md">
@@ -2528,7 +2552,7 @@ function App() {
               )
             ) : (
               <div className="flex flex-col gap-8 pb-20 md:pb-12">
-                {Object.entries(getGroupedCards()).map(([groupName, groupCards]) => (
+                {Object.entries(groupedCards).map(([groupName, groupCards]) => (
                   <div key={groupName} className="space-y-4">
                     {groupBy !== 'None' && (
                       <div className="flex items-center gap-3">
@@ -2551,7 +2575,7 @@ function App() {
                           onUpdate={handleUpdateCollection}
                           onClickCard={setSelectedCardForModal}
                           viewMode={viewMode}
-                          saleData={getCardSaleData(card, collection[card.id])}
+                          saleData={viewMode === 'sale' ? getCardSaleData(card, collection[card.id]) : null}
                           onToggleManualSale={handleToggleManualSale}
                           onAdjustManualSale={handleAdjustManualSale}
                           onToggleFeaturedSale={handleToggleFeaturedSale}
@@ -2569,9 +2593,10 @@ function App() {
           </div>
 
         </main>
-      ) : mainTab === 'community' ? (
-        /* Comunidad y Mercado Local */
-        <div className="w-full min-w-0 flex-1 flex flex-col h-screen overflow-hidden relative pb-16 md:pb-0">
+
+      {/* Comunidad y Mercado Local */}
+      {visitedTabs.community && (
+        <div className={`w-full min-w-0 flex-1 flex-col h-screen overflow-hidden relative pb-16 md:pb-0 ${mainTab === 'community' ? 'flex' : 'hidden'}`}>
           <header className="border-b border-line px-3 sm:px-6 py-2.5 sm:py-3 sticky top-0 z-30 flex items-center justify-between gap-2 sm:gap-4 bg-surface/95 backdrop-blur-md">
             <div className="flex items-center gap-2 sm:gap-4">
               <div className="flex items-center gap-2.5">
@@ -2646,17 +2671,21 @@ function App() {
             </div>
           </header>
 
-          <CommunityMarketView
-            apiUrl={API_URL}
-            allCards={allCards}
-            userRole={userRole}
-            currentUsername={currentUsername}
-            onOpenPublicSale={openPublicSale}
-          />
+          <Suspense fallback={<LazyFallback />}>
+            <CommunityMarketView
+              apiUrl={API_URL}
+              allCards={allCards}
+              userRole={userRole}
+              currentUsername={currentUsername}
+              onOpenPublicSale={openPublicSale}
+            />
+          </Suspense>
         </div>
-      ) : (
-        /* Mazos Section */
-        <div className="w-full min-w-0 flex-1 flex flex-col h-screen overflow-hidden relative pb-16 md:pb-0">
+      )}
+
+      {/* Mazos Section */}
+      {visitedTabs.decks && (
+        <div className={`w-full min-w-0 flex-1 flex-col h-screen overflow-hidden relative pb-16 md:pb-0 ${mainTab === 'decks' ? 'flex' : 'hidden'}`}>
 
           {/* Topbar Header for Decks (Only Row 1 Brand & Tab Switcher) */}
           <header className="border-b border-line px-3 sm:px-6 py-2.5 sm:py-3 sticky top-0 z-30 flex items-center justify-between gap-2 sm:gap-4 bg-surface/95 backdrop-blur-md">
@@ -2749,29 +2778,31 @@ function App() {
             </div>
           </header>
 
-          <DeckManager
-            cards={allCards}
-            allCards={allCards}
-            groupedCards={getGroupedCards()}
-            groupBy={groupBy}
-            loading={loading}
-            displayedCards={displayedCards}
-            visibleCount={visibleCount}
-            setVisibleCount={setVisibleCount}
-            collection={collection}
-            API_URL={API_URL}
-            setType={setType}
-            setDomain={setDomain}
-            setSearch={setSearch}
-            onClickCard={setSelectedCardForModal}
-            onEditDeck={setIsEditingDeck}
-            onPreviewDeck={setIsPreviewingDeck}
-            deckSearch={deckSearch}
-            setDeckSearch={setDeckSearch}
-            deckDomain={deckDomain}
-            deckLegend={deckLegend}
-            userRole={userRole}
-          />
+          <Suspense fallback={<LazyFallback />}>
+            <DeckManager
+              cards={allCards}
+              allCards={allCards}
+              groupedCards={groupedCards}
+              groupBy={groupBy}
+              loading={loading}
+              displayedCards={displayedCards}
+              visibleCount={visibleCount}
+              setVisibleCount={setVisibleCount}
+              collection={collection}
+              API_URL={API_URL}
+              setType={setType}
+              setDomain={setDomain}
+              setSearch={setSearch}
+              onClickCard={setSelectedCardForModal}
+              onEditDeck={setIsEditingDeck}
+              onPreviewDeck={setIsPreviewingDeck}
+              deckSearch={deckSearch}
+              setDeckSearch={setDeckSearch}
+              deckDomain={deckDomain}
+              deckLegend={deckLegend}
+              userRole={userRole}
+            />
+          </Suspense>
         </div>
       )}
 
@@ -3024,13 +3055,17 @@ function App() {
       />
 
       {/* Cardmarket CSV Import Modal */}
-      <CardmarketImportModal
-        isOpen={showCardmarketImportModal}
-        onClose={() => setShowCardmarketImportModal(false)}
-        API_URL={API_URL}
-        allCards={allCards}
-        onImportSuccess={handleCardmarketImportSuccess}
-      />
+      {showCardmarketImportModal && (
+        <Suspense fallback={null}>
+          <CardmarketImportModal
+            isOpen={showCardmarketImportModal}
+            onClose={() => setShowCardmarketImportModal(false)}
+            API_URL={API_URL}
+            allCards={allCards}
+            onImportSuccess={handleCardmarketImportSuccess}
+          />
+        </Suspense>
+      )}
 
       {importFeedback && (
         <div className="fixed bottom-5 right-5 z-[110] flex items-center gap-2.5 px-4 py-3 rounded-xl bg-[#15803D] text-white text-xs sm:text-sm font-semibold shadow-lg border border-green-400/30">
@@ -3040,14 +3075,18 @@ function App() {
       )}
 
       {/* Card Detail Modal */}
-      <CardDetailModal
-        card={selectedCardForModal}
-        onClose={() => setSelectedCardForModal(null)}
-        isWishlisted={Boolean(selectedCardForModal && wishlist[selectedCardForModal.id] && (typeof wishlist[selectedCardForModal.id] === 'number' ? wishlist[selectedCardForModal.id] > 0 : true))}
-        wishlistQty={selectedCardForModal ? (typeof wishlist[selectedCardForModal.id] === 'number' ? wishlist[selectedCardForModal.id] : (wishlist[selectedCardForModal.id] ? 1 : 0)) : 0}
-        onToggleWishlist={handleToggleWishlist}
-        onSetWishlistCount={handleSetWishlistCount}
-      />
+      {selectedCardForModal && (
+        <Suspense fallback={null}>
+          <CardDetailModal
+            card={selectedCardForModal}
+            onClose={() => setSelectedCardForModal(null)}
+            isWishlisted={Boolean(selectedCardForModal && wishlist[selectedCardForModal.id] && (typeof wishlist[selectedCardForModal.id] === 'number' ? wishlist[selectedCardForModal.id] > 0 : true))}
+            wishlistQty={selectedCardForModal ? (typeof wishlist[selectedCardForModal.id] === 'number' ? wishlist[selectedCardForModal.id] : (wishlist[selectedCardForModal.id] ? 1 : 0)) : 0}
+            onToggleWishlist={handleToggleWishlist}
+            onSetWishlistCount={handleSetWishlistCount}
+          />
+        </Suspense>
+      )}
 
       {/* Interactive Onboarding Tutorial */}
       <TutorialModal
@@ -3057,20 +3096,28 @@ function App() {
       />
 
       {/* Release Notes / Changelog Modal */}
-      <ChangelogModal
-        isOpen={showChangelog}
-        onClose={() => setShowChangelog(false)}
-        currentVersion={currentVersion}
-      />
+      {showChangelog && (
+        <Suspense fallback={null}>
+          <ChangelogModal
+            isOpen={showChangelog}
+            onClose={() => setShowChangelog(false)}
+            currentVersion={currentVersion}
+          />
+        </Suspense>
+      )}
 
       {/* Selective Sync Review Modal */}
-      <SyncReviewModal
-        isOpen={Boolean(syncPreviewData)}
-        previewData={syncPreviewData}
-        onClose={() => setSyncPreviewData(null)}
-        onApply={handleApplySyncChanges}
-        applying={applyingSync}
-      />
+      {Boolean(syncPreviewData) && (
+        <Suspense fallback={null}>
+          <SyncReviewModal
+            isOpen={Boolean(syncPreviewData)}
+            previewData={syncPreviewData}
+            onClose={() => setSyncPreviewData(null)}
+            onApply={handleApplySyncChanges}
+            applying={applyingSync}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

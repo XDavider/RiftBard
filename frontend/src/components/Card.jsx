@@ -50,7 +50,7 @@ export const getPlaysetTarget = (card) => {
   return 3;
 };
 
-export default function Card({
+const Card = React.memo(function Card({
   card,
   collection,
   onUpdate,
@@ -437,4 +437,6 @@ export default function Card({
       )}
     </article>
   );
-}
+});
+
+export default Card;

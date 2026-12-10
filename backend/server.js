@@ -1,7 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import pool from './db.js';
-import { syncCards, previewSyncCards, applySyncChanges } from './seed.js';
+import { previewSyncCards, applySyncChanges } from './seed.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import sharp from 'sharp';
@@ -25,7 +25,13 @@ const responseCache = new Map(); // key -> { expires, promise, version, checkedA
 
 // Lightweight fingerprints of the underlying data
 async function cardsVersion() {
-  const r = await pool.query('SELECT count(*)::text AS v FROM cards');
+  const r = await pool.query(`
+    SELECT count(*)::text || ':' || COALESCE(
+      md5(string_agg(id || '|' || name || '|' || COALESCE(image_url, '') || '|' || COALESCE(rarity, '') || '|' || COALESCE(ability_text, ''), ',' ORDER BY id)),
+      ''
+    ) AS v
+    FROM cards
+  `);
   return r.rows[0].v;
 }
 
@@ -125,14 +131,14 @@ async function cached(key, ttlMs, loader, versionFn, versionCheckMs = VERSION_CH
 // Call after any write to collection / manual sales / wishlist
 function invalidateUserData(userId) {
   if (!userId) return;
-  for (const prefix of ['collection', 'wishlist', 'manualSales', 'publicSale', 'decks', 'prefs']) {
+  for (const prefix of ['collection', 'wishlist', 'manualSales', 'publicSale', 'decks', 'prefs', 'me', 'communities']) {
     responseCache.delete(`${prefix}:${userId}`);
   }
 }
 
 function invalidateMarketCache() {
   for (const k of responseCache.keys()) {
-    if (k.startsWith('market:')) responseCache.delete(k);
+    if (k.startsWith('market:') || k.startsWith('communities:')) responseCache.delete(k);
   }
 }
 
@@ -249,8 +255,6 @@ function clearLoginAttempts(ip) {
 }
 
 // Password hashing helpers (scrypt with per-user salt, plus sha256 legacy upgrade)
-const DEFAULT_PASSWORD_HASH = '7084ce5c836661e05415575f7fa1c2ce3ce6a5cc28f30560392329fee5329e94';
-
 function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString('hex');
   const derived = crypto.scryptSync(String(password), salt, 64).toString('hex');
@@ -624,23 +628,6 @@ app.post('/api/auth/guest', (req, res) => {
   res.json({ success: true, token, role: 'guest', username: 'Invitado' });
 });
 
-// GET /api/auth/verify
-app.get('/api/auth/verify', (req, res) => {
-  const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
-  const payload = verifyToken(token);
-
-  if (payload) {
-    return res.json({
-      valid: true,
-      userId: payload.userId || null,
-      role: payload.role || 'user',
-      username: payload.username || 'Invitado'
-    });
-  }
-  res.status(401).json({ valid: false, error: 'Token inválido o expirado' });
-});
-
 // Vault Auth Protection Middleware: intercepts all subsequent /api routes
 app.use((req, res, next) => {
   if (
@@ -673,26 +660,31 @@ app.get('/api/me', async (req, res) => {
   if (req.user.role === 'guest') {
     return res.json({ role: 'guest', username: 'Invitado', displayName: 'Invitado' });
   }
+  const userId = req.user.userId;
   try {
-    const r = await pool.query(
-      'SELECT id, username, display_name, role, discord_handle, contact_notes, is_public, auto_sell_surplus, keep_foil_priority, avatar_url, created_at FROM users WHERE id = $1',
-      [req.user.userId]
-    );
-    if (r.rows.length === 0) return res.status(404).json({ error: 'Usuario no encontrado' });
-    const u = r.rows[0];
-    res.json({
-      id: u.id,
-      username: u.username,
-      displayName: u.display_name,
-      role: u.role,
-      discordHandle: u.discord_handle || '',
-      contactNotes: u.contact_notes || '',
-      isPublic: u.is_public,
-      autoSellSurplus: Boolean(u.auto_sell_surplus),
-      keepFoilPriority: u.keep_foil_priority !== false,
-      avatarUrl: u.avatar_url || '',
-      createdAt: u.created_at
-    });
+    const profile = await cached(`me:${userId}`, USER_DATA_TTL_MS, async () => {
+      const r = await pool.query(
+        'SELECT id, username, display_name, role, discord_handle, contact_notes, is_public, auto_sell_surplus, keep_foil_priority, avatar_url, created_at FROM users WHERE id = $1',
+        [userId]
+      );
+      if (r.rows.length === 0) return null;
+      const u = r.rows[0];
+      return {
+        id: u.id,
+        username: u.username,
+        displayName: u.display_name,
+        role: u.role,
+        discordHandle: u.discord_handle || '',
+        contactNotes: u.contact_notes || '',
+        isPublic: u.is_public,
+        autoSellSurplus: Boolean(u.auto_sell_surplus),
+        keepFoilPriority: u.keep_foil_priority !== false,
+        avatarUrl: u.avatar_url || '',
+        createdAt: u.created_at
+      };
+    }, () => userDataVersion(userId));
+    if (!profile) return res.status(404).json({ error: 'Usuario no encontrado' });
+    res.json(profile);
   } catch (err) {
     console.error('Error fetching profile:', err);
     res.status(500).json({ error: 'Internal Server Error' });
@@ -956,29 +948,6 @@ app.delete('/api/admin/invites/:id', async (req, res) => {
   }
 });
 
-// POST /api/sync & POST /api/sync-cards (Admin only)
-const handleSyncCards = async (req, res) => {
-  if (!isAdminUser(req.user)) {
-    return res.status(403).json({ success: false, error: 'Solo el administrador puede sincronizar el catálogo global.' });
-  }
-  try {
-    console.log('Received card synchronization request from client...');
-    const result = await syncCards(false);
-    invalidateAllCache();
-    res.json({
-      success: true,
-      message: `¡Base de datos sincronizada con éxito con RiftHunt! (${result.count} cartas)`,
-      count: result.count
-    });
-  } catch (err) {
-    console.error('Error during card sync:', err);
-    res.status(500).json({ success: false, error: err.message || 'Error durante la sincronización' });
-  }
-};
-
-app.post('/api/sync', handleSyncCards);
-app.post('/api/sync-cards', handleSyncCards);
-
 // POST /api/sync/preview - Dry-run diff against RiftHunt API (Admin only)
 app.post('/api/sync/preview', async (req, res) => {
   if (!isAdminUser(req.user)) {
@@ -1231,24 +1200,6 @@ app.get('/api/bootstrap', async (req, res) => {
   }
 });
 
-// GET /api/tags
-app.get('/api/tags', async (req, res) => {
-  try {
-    const sortedTags = await cached('tags', CARDS_TTL_MS, async () => {
-      const result = await pool.query('SELECT tags FROM cards WHERE tags IS NOT NULL AND tags != \'\'');
-      const allTags = new Set();
-      result.rows.forEach(row => {
-        row.tags.split(',').forEach(t => allTags.add(t.trim()));
-      });
-      return Array.from(allTags).sort();
-    }, cardsVersion);
-    res.json(sortedTags);
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Internal Server Error' });
-  }
-});
-
 // GET /api/cards
 app.get('/api/cards', async (req, res) => {
   try {
@@ -1388,67 +1339,11 @@ app.post('/api/collection/update', async (req, res) => {
     `;
     const result = await pool.query(query, [userId, card_id, finalNormal, finalFoil]);
     invalidateUserData(userId);
+    invalidateMarketCache();
     res.json(result.rows[0]);
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Internal Server Error' });
-  }
-});
-
-// POST /api/collection/batch
-app.post('/api/collection/batch', async (req, res) => {
-  const { items } = req.body;
-  if (!items || !Array.isArray(items)) {
-    return res.status(400).json({ error: 'items array is required' });
-  }
-
-  if (req.user && req.user.role === 'guest') {
-    return res.json({ success: true, guest: true, count: items.length });
-  }
-
-  const userId = req.user.userId;
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-
-    for (const item of items) {
-      const { card_id, normal_count, foil_count } = item;
-      if (!card_id) continue;
-
-      let finalNormal = normal_count || 0;
-      let finalFoil = foil_count || 0;
-
-      const cardRes = await client.query('SELECT rarity, card_type FROM cards WHERE id = $1', [card_id]);
-      if (cardRes.rows.length > 0) {
-        const r = (cardRes.rows[0].rarity || '').toLowerCase();
-        const t = (cardRes.rows[0].card_type || '').toLowerCase();
-        const isAlwaysFoil = r === 'rare' || r === 'epic' || r === 'legendary' || r === 'legend' || r === 'showcase' || r === 'promo' || t === 'legend';
-        if (isAlwaysFoil) {
-          finalFoil = finalFoil + finalNormal;
-          finalNormal = 0;
-        }
-      }
-
-      const query = `
-        INSERT INTO user_collection (user_id, card_id, normal_count, foil_count, updated_at)
-        VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP)
-        ON CONFLICT (user_id, card_id) DO UPDATE SET
-          normal_count = EXCLUDED.normal_count,
-          foil_count = EXCLUDED.foil_count,
-          updated_at = CURRENT_TIMESTAMP
-      `;
-      await client.query(query, [userId, card_id, finalNormal, finalFoil]);
-    }
-
-    await client.query('COMMIT');
-    invalidateUserData(userId);
-    res.json({ success: true, count: items.length });
-  } catch (err) {
-    await client.query('ROLLBACK');
-    console.error(err);
-    res.status(500).json({ error: 'Internal Server Error' });
-  } finally {
-    client.release();
   }
 });
 
@@ -1622,31 +1517,6 @@ app.post('/api/collection/import-cardmarket', async (req, res) => {
   }
 });
 
-// GET /api/sales/manual (Authenticated: get saved manual sales for current user)
-app.get('/api/sales/manual', async (req, res) => {
-  if (req.user && req.user.role === 'guest') {
-    return res.json({});
-  }
-  const userId = req.user.userId;
-  try {
-    const map = await cached(`manualSales:${userId}`, USER_DATA_TTL_MS, async () => {
-      const result = await pool.query(
-        'SELECT card_id, on_sale, sale_total, featured FROM user_manual_sales WHERE user_id = $1',
-        [userId]
-      );
-      const m = {};
-      result.rows.forEach(r => {
-        m[r.card_id] = { onSale: r.on_sale, saleTotal: r.sale_total, featured: Boolean(r.featured) };
-      });
-      return m;
-    }, () => userDataVersion(userId));
-    res.json(map);
-  } catch (err) {
-    console.error('Error fetching manual sales:', err);
-    res.status(500).json({ error: 'Internal Server Error' });
-  }
-});
-
 // POST /api/sales/manual (Authenticated: upsert manual sale setting)
 app.post('/api/sales/manual', async (req, res) => {
   if (req.user && req.user.role === 'guest') {
@@ -1676,6 +1546,7 @@ app.post('/api/sales/manual', async (req, res) => {
     `;
     const result = await pool.query(query, [userId, card_id, Boolean(on_sale), Math.max(1, parseInt(sale_total) || 1), isFeatured]);
     invalidateUserData(userId);
+    invalidateMarketCache();
     res.json(result.rows[0]);
   } catch (err) {
     console.error('Error saving manual sale:', err);
@@ -1734,6 +1605,7 @@ app.post('/api/sales/manual/batch', async (req, res) => {
     const upsertedCount = cardIds.length;
     await client.query('COMMIT');
     invalidateUserData(userId);
+    invalidateMarketCache();
     res.json({ success: true, count: upsertedCount });
   } catch (err) {
     await client.query('ROLLBACK');
@@ -1741,48 +1613,6 @@ app.post('/api/sales/manual/batch', async (req, res) => {
     res.status(500).json({ error: 'Internal Server Error' });
   } finally {
     client.release();
-  }
-});
-
-// GET /api/public/cards (Public: read-only card catalog list/search)
-app.get('/api/public/cards', async (req, res) => {
-  try {
-    const { search } = req.query;
-    let query = 'SELECT id, name, card_type, rarity, element, energy_cost, image_url, card_code, set_name FROM cards';
-    const values = [];
-    if (search && search.trim()) {
-      query += ' WHERE name ILIKE $1 OR card_code ILIKE $1';
-      values.push(`%${search.trim()}%`);
-    }
-    query += ' ORDER BY name ASC LIMIT 500';
-    const result = await pool.query(query, values);
-    res.json(result.rows);
-  } catch (err) {
-    console.error('Error fetching public cards:', err);
-    res.status(500).json({ error: 'Internal Server Error' });
-  }
-});
-
-// GET /api/wishlist
-app.get('/api/wishlist', async (req, res) => {
-  if (req.user && req.user.role === 'guest') {
-    return res.json([]);
-  }
-  const userId = req.user.userId;
-  try {
-    const rows = await cached(`wishlist:${userId}`, USER_DATA_TTL_MS, async () => {
-      const result = await pool.query(`
-        SELECT card_id AS id, COALESCE(quantity, 1) AS quantity, notes, created_at AS desired_at
-        FROM user_wishlist
-        WHERE user_id = $1
-        ORDER BY created_at DESC
-      `, [userId]);
-      return result.rows;
-    }, () => userDataVersion(userId));
-    res.json(rows);
-  } catch (err) {
-    console.error('Error fetching wishlist:', err);
-    res.status(500).json({ error: 'Internal Server Error' });
   }
 });
 
@@ -1801,6 +1631,7 @@ app.post('/api/wishlist', async (req, res) => {
     if (desired === false || parsedQty === 0) {
       await pool.query('DELETE FROM user_wishlist WHERE user_id = $1 AND card_id = $2', [userId, card_id]);
       invalidateUserData(userId);
+      invalidateMarketCache();
       return res.json({ success: true, card_id, desired: false, quantity: 0 });
     } else {
       const qty = Math.max(1, parsedQty || 1);
@@ -1812,6 +1643,7 @@ app.post('/api/wishlist', async (req, res) => {
           notes = EXCLUDED.notes
       `, [userId, card_id, qty, notes]);
       invalidateUserData(userId);
+      invalidateMarketCache();
       const cardRes = await pool.query('SELECT * FROM cards WHERE id = $1', [card_id]);
       return res.json({ success: true, card_id, desired: true, quantity: qty, card: cardRes.rows[0] });
     }
@@ -2370,44 +2202,28 @@ app.get('/api/decks', async (req, res) => {
                     inner_c.name ASC
                 ) cl
               ) as card_list,
-             (
-               SELECT COALESCE(SUM(dc.quantity), 0)
-               FROM deck_cards dc
-               JOIN cards rc ON dc.card_id = rc.id
-               WHERE dc.deck_id = d.id AND rc.card_type NOT ILIKE '%Rune%'
-             ) as total_cards,
-             (
-               SELECT COALESCE(SUM(LEAST(dc.quantity, COALESCE(col.normal_count, 0) + COALESCE(col.foil_count, 0))), 0)
-               FROM deck_cards dc
-               JOIN cards rc ON dc.card_id = rc.id
-               LEFT JOIN user_collection col ON dc.card_id = col.card_id AND col.user_id = d.user_id
-               WHERE dc.deck_id = d.id AND rc.card_type NOT ILIKE '%Rune%'
-             ) as owned_cards,
-             (
-               SELECT COALESCE(SUM(dc.quantity), 0)
-               FROM deck_cards dc
-               WHERE dc.deck_id = d.id AND dc.section IN ('main', 'champion')
-             ) as main_total_cards,
-             (
-               SELECT COALESCE(SUM(LEAST(dc.quantity, COALESCE(col.normal_count, 0) + COALESCE(col.foil_count, 0))), 0)
-               FROM deck_cards dc
-               LEFT JOIN user_collection col ON dc.card_id = col.card_id AND col.user_id = d.user_id
-               WHERE dc.deck_id = d.id AND dc.section IN ('main', 'champion')
-             ) as main_owned_cards,
-             (
-               SELECT COALESCE(SUM(dc.quantity), 0)
-               FROM deck_cards dc
-               WHERE dc.deck_id = d.id AND dc.section = 'sideboard'
-             ) as sideboard_total_cards,
-             (
-               SELECT COALESCE(SUM(LEAST(dc.quantity, COALESCE(col.normal_count, 0) + COALESCE(col.foil_count, 0))), 0)
-               FROM deck_cards dc
-               LEFT JOIN user_collection col ON dc.card_id = col.card_id AND col.user_id = d.user_id
-               WHERE dc.deck_id = d.id AND dc.section = 'sideboard'
-             ) as sideboard_owned_cards
+             COALESCE(counts.total_cards, 0) as total_cards,
+             COALESCE(counts.owned_cards, 0) as owned_cards,
+             COALESCE(counts.main_total_cards, 0) as main_total_cards,
+             COALESCE(counts.main_owned_cards, 0) as main_owned_cards,
+             COALESCE(counts.sideboard_total_cards, 0) as sideboard_total_cards,
+             COALESCE(counts.sideboard_owned_cards, 0) as sideboard_owned_cards
       FROM decks d 
       LEFT JOIN cards l ON d.legend_id = l.id
       LEFT JOIN cards c ON d.champion_id = c.id
+      LEFT JOIN LATERAL (
+        SELECT
+          COALESCE(SUM(dc.quantity) FILTER (WHERE rc.card_type NOT ILIKE '%Rune%'), 0) AS total_cards,
+          COALESCE(SUM(LEAST(dc.quantity, COALESCE(col.normal_count, 0) + COALESCE(col.foil_count, 0))) FILTER (WHERE rc.card_type NOT ILIKE '%Rune%'), 0) AS owned_cards,
+          COALESCE(SUM(dc.quantity) FILTER (WHERE dc.section IN ('main', 'champion')), 0) AS main_total_cards,
+          COALESCE(SUM(LEAST(dc.quantity, COALESCE(col.normal_count, 0) + COALESCE(col.foil_count, 0))) FILTER (WHERE dc.section IN ('main', 'champion')), 0) AS main_owned_cards,
+          COALESCE(SUM(dc.quantity) FILTER (WHERE dc.section = 'sideboard'), 0) AS sideboard_total_cards,
+          COALESCE(SUM(LEAST(dc.quantity, COALESCE(col.normal_count, 0) + COALESCE(col.foil_count, 0))) FILTER (WHERE dc.section = 'sideboard'), 0) AS sideboard_owned_cards
+        FROM deck_cards dc
+        JOIN cards rc ON dc.card_id = rc.id
+        LEFT JOIN user_collection col ON dc.card_id = col.card_id AND col.user_id = d.user_id
+        WHERE dc.deck_id = d.id
+      ) counts ON true
       WHERE d.user_id = $1
       ORDER BY COALESCE(d.favorite, false) DESC, COALESCE(d.position, 0) ASC, d.created_at DESC
     `, [userId]);
@@ -2545,35 +2361,6 @@ app.post('/api/decks/:id/favorite', async (req, res) => {
   }
 });
 
-// POST /api/decks/reorder
-app.post('/api/decks/reorder', async (req, res) => {
-  if (req.user && req.user.role === 'guest') {
-    return res.status(403).json({ error: 'Acción no permitida en modo invitado' });
-  }
-  const userId = req.user.userId;
-  const { deckIds } = req.body;
-  if (!deckIds || !Array.isArray(deckIds)) {
-    return res.status(400).json({ error: 'deckIds array is required' });
-  }
-
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    for (let i = 0; i < deckIds.length; i++) {
-      await client.query('UPDATE decks SET position = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND user_id = $3', [i, deckIds[i], userId]);
-    }
-    await client.query('COMMIT');
-    invalidateDecks(userId);
-    res.json({ success: true });
-  } catch (err) {
-    await client.query('ROLLBACK');
-    console.error(err);
-    res.status(500).json({ error: 'Internal Server Error' });
-  } finally {
-    client.release();
-  }
-});
-
 // ============================================================================
 // COMUNIDADES LOCALES Y RASTREADOR DE MERCADO
 // ============================================================================
@@ -2602,20 +2389,29 @@ app.get('/api/communities', async (req, res) => {
   const userId = req.user.userId;
   const viewerIsAdmin = isAdminUser(req.user);
   try {
-    const result = await pool.query(`
-      SELECT c.id, c.name, c.slug, c.description, c.city, c.invite_code, c.created_at,
-             cm.role AS my_role, cm.joined_at,
-             (SELECT count(*)::int
-              FROM community_members m
-              JOIN users mu ON mu.id = m.user_id
-              WHERE m.community_id = c.id
-                AND ($2::boolean OR LOWER(mu.username) <> 'pruebas')) AS member_count
-      FROM communities c
-      JOIN community_members cm ON cm.community_id = c.id
-      WHERE cm.user_id = $1
-      ORDER BY cm.joined_at ASC
-    `, [userId, viewerIsAdmin]);
-    res.json(result.rows);
+    const rows = await cached(
+      `communities:${userId}:${viewerIsAdmin ? 'admin' : 'user'}`,
+      MARKET_TTL_MS,
+      async () => {
+        const result = await pool.query(`
+          SELECT c.id, c.name, c.slug, c.description, c.city, c.invite_code, c.created_at,
+                 cm.role AS my_role, cm.joined_at,
+                 (SELECT count(*)::int
+                  FROM community_members m
+                  JOIN users mu ON mu.id = m.user_id
+                  WHERE m.community_id = c.id
+                    AND ($2::boolean OR LOWER(mu.username) <> 'pruebas')) AS member_count
+          FROM communities c
+          JOIN community_members cm ON cm.community_id = c.id
+          WHERE cm.user_id = $1
+          ORDER BY cm.joined_at ASC
+        `, [userId, viewerIsAdmin]);
+        return result.rows;
+      },
+      marketVersion,
+      MARKET_VERSION_CHECK_MS
+    );
+    res.json(rows);
   } catch (err) {
     console.error('Error fetching communities:', err);
     res.status(500).json({ error: 'Internal Server Error' });
@@ -2653,6 +2449,7 @@ app.post('/api/communities', async (req, res) => {
       [community.id, userId]
     );
     await client.query('COMMIT');
+    invalidateMarketCache();
     res.status(201).json({ ...community, my_role: 'owner', member_count: 1 });
   } catch (err) {
     await client.query('ROLLBACK');
@@ -2862,86 +2659,100 @@ app.get('/api/market/card/:cardId', async (req, res) => {
   const userId = req.user.userId;
   const { cardId } = req.params;
   const communityId = req.query.communityId || null;
+  const viewerIsAdmin = isAdminUser(req.user);
 
   try {
-    const cardRes = await pool.query('SELECT * FROM cards WHERE id = $1', [cardId]);
-    if (cardRes.rows.length === 0) {
+    const payload = await cached(
+      `market:card:${userId}:${communityId || 'all'}:${cardId}:${viewerIsAdmin ? 'admin' : 'user'}`,
+      MARKET_TTL_MS,
+      async () => {
+        const cardRes = await pool.query('SELECT * FROM cards WHERE id = $1', [cardId]);
+        if (cardRes.rows.length === 0) {
+          return null;
+        }
+        const card = cardRes.rows[0];
+
+        const peers = await getSharedCommunityPeers(userId, communityId, viewerIsAdmin);
+        if (peers.length === 0) {
+          return { card, sellers: [], buyers: [] };
+        }
+
+        const peerMap = new Map(peers.map(p => [p.id, p]));
+        const peerIds = peers.map(p => p.id);
+
+        const [colRes, manualRes, wishRes] = await Promise.all([
+          pool.query(
+            'SELECT user_id, normal_count, foil_count FROM user_collection WHERE user_id = ANY($1::uuid[]) AND card_id = $2 AND (normal_count > 0 OR foil_count > 0)',
+            [peerIds, cardId]
+          ),
+          pool.query(
+            'SELECT user_id, on_sale, sale_total, featured FROM user_manual_sales WHERE user_id = ANY($1::uuid[]) AND card_id = $2',
+            [peerIds, cardId]
+          ),
+          pool.query(
+            'SELECT user_id, quantity, notes, created_at FROM user_wishlist WHERE user_id = ANY($1::uuid[]) AND card_id = $2',
+            [peerIds, cardId]
+          )
+        ]);
+
+        const manualByUser = new Map(manualRes.rows.map(r => [r.user_id, { onSale: r.on_sale, saleTotal: r.sale_total, featured: Boolean(r.featured) }]));
+
+        const sellers = [];
+        for (const row of colRes.rows) {
+          const peer = peerMap.get(row.user_id);
+          if (!peer) continue;
+          const manual = manualByUser.get(row.user_id);
+          const { cardsOnSale } = computeUserSaleItems(
+            [{ ...card, normal_count: row.normal_count, foil_count: row.foil_count }],
+            manual ? { [card.id]: manual } : {},
+            { autoSellSurplus: Boolean(peer.auto_sell_surplus), keepFoilPriority: peer.keep_foil_priority !== false }
+          );
+          if (cardsOnSale.length > 0) {
+            const item = cardsOnSale[0];
+            sellers.push({
+              userId: peer.id,
+              username: peer.username,
+              displayName: peer.display_name,
+              discordHandle: peer.discord_handle || '',
+              contactNotes: peer.contact_notes || '',
+              sharedCommunities: peer.shared_communities,
+              saleTotal: item.saleTotal,
+              saleNormal: item.saleNormal,
+              saleFoil: item.saleFoil,
+              isAuto: item.isAuto,
+              featured: item.featured
+            });
+          }
+        }
+
+        const buyers = wishRes.rows
+          .map(w => {
+            const peer = peerMap.get(w.user_id);
+            if (!peer) return null;
+            return {
+              userId: peer.id,
+              username: peer.username,
+              displayName: peer.display_name,
+              discordHandle: peer.discord_handle || '',
+              contactNotes: peer.contact_notes || '',
+              sharedCommunities: peer.shared_communities,
+              quantity: w.quantity || 1,
+              notes: w.notes || '',
+              desiredAt: w.created_at
+            };
+          })
+          .filter(Boolean);
+
+        return { card, sellers, buyers };
+      },
+      marketVersion,
+      MARKET_VERSION_CHECK_MS
+    );
+
+    if (!payload) {
       return res.status(404).json({ error: 'Carta no encontrada' });
     }
-    const card = cardRes.rows[0];
-
-    const peers = await getSharedCommunityPeers(userId, communityId, isAdminUser(req.user));
-    if (peers.length === 0) {
-      return res.json({ card, sellers: [], buyers: [] });
-    }
-
-    const peerMap = new Map(peers.map(p => [p.id, p]));
-    const peerIds = peers.map(p => p.id);
-
-    const [colRes, manualRes, wishRes] = await Promise.all([
-      pool.query(
-        'SELECT user_id, normal_count, foil_count FROM user_collection WHERE user_id = ANY($1::uuid[]) AND card_id = $2 AND (normal_count > 0 OR foil_count > 0)',
-        [peerIds, cardId]
-      ),
-      pool.query(
-        'SELECT user_id, on_sale, sale_total, featured FROM user_manual_sales WHERE user_id = ANY($1::uuid[]) AND card_id = $2',
-        [peerIds, cardId]
-      ),
-      pool.query(
-        'SELECT user_id, quantity, notes, created_at FROM user_wishlist WHERE user_id = ANY($1::uuid[]) AND card_id = $2',
-        [peerIds, cardId]
-      )
-    ]);
-
-    const manualByUser = new Map(manualRes.rows.map(r => [r.user_id, { onSale: r.on_sale, saleTotal: r.sale_total, featured: Boolean(r.featured) }]));
-
-    const sellers = [];
-    for (const row of colRes.rows) {
-      const peer = peerMap.get(row.user_id);
-      if (!peer) continue;
-      const manual = manualByUser.get(row.user_id);
-      const { cardsOnSale } = computeUserSaleItems(
-        [{ ...card, normal_count: row.normal_count, foil_count: row.foil_count }],
-        manual ? { [card.id]: manual } : {},
-        { autoSellSurplus: Boolean(peer.auto_sell_surplus), keepFoilPriority: peer.keep_foil_priority !== false }
-      );
-      if (cardsOnSale.length > 0) {
-        const item = cardsOnSale[0];
-        sellers.push({
-          userId: peer.id,
-          username: peer.username,
-          displayName: peer.display_name,
-          discordHandle: peer.discord_handle || '',
-          contactNotes: peer.contact_notes || '',
-          sharedCommunities: peer.shared_communities,
-          saleTotal: item.saleTotal,
-          saleNormal: item.saleNormal,
-          saleFoil: item.saleFoil,
-          isAuto: item.isAuto,
-          featured: item.featured
-        });
-      }
-    }
-
-    const buyers = wishRes.rows
-      .map(w => {
-        const peer = peerMap.get(w.user_id);
-        if (!peer) return null;
-        return {
-          userId: peer.id,
-          username: peer.username,
-          displayName: peer.display_name,
-          discordHandle: peer.discord_handle || '',
-          contactNotes: peer.contact_notes || '',
-          sharedCommunities: peer.shared_communities,
-          quantity: w.quantity || 1,
-          notes: w.notes || '',
-          desiredAt: w.created_at
-        };
-      })
-      .filter(Boolean);
-
-    res.json({ card, sellers, buyers });
+    res.json(payload);
   } catch (err) {
     console.error('Error fetching market card info:', err);
     res.status(500).json({ error: 'Internal Server Error' });

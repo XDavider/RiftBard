@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import appLogo from '../assets/logo.png';
+import appLogo from '../assets/logo.webp';
 import { PREDEFINED_EXPANSIONS } from './AddCustomItemModal';
 import LoopingCarousel from './LoopingCarousel';
 import {
