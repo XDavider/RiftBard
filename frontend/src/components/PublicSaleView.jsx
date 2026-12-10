@@ -181,7 +181,6 @@ export default function PublicSaleView({ username = null, onExitPublicMode = nul
   const [cartPulse, setCartPulse] = useState(false);
 
   const floatingCartRef = useRef(null);
-  const headerCartRef = useRef(null);
 
   const [theme, setTheme] = useState(() => {
     try {
@@ -196,6 +195,7 @@ export default function PublicSaleView({ username = null, onExitPublicMode = nul
   useEffect(() => {
     const isDark = theme === 'dark';
     document.documentElement.classList.toggle('dark', isDark);
+    document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) metaTheme.setAttribute('content', isDark ? '#191B20' : '#FFFFFF');
     try {
@@ -418,7 +418,7 @@ export default function PublicSaleView({ username = null, onExitPublicMode = nul
   const spawnFlyAnimation = (card, sourceEl) => {
     if (!sourceEl) return;
     const sourceRect = sourceEl.getBoundingClientRect();
-    const targetEl = floatingCartRef.current || headerCartRef.current;
+    const targetEl = floatingCartRef.current;
     const targetRect = targetEl
       ? targetEl.getBoundingClientRect()
       : { left: window.innerWidth - 48, top: window.innerHeight - 48, width: 40, height: 40 };
@@ -751,19 +751,6 @@ export default function PublicSaleView({ username = null, onExitPublicMode = nul
       <header className="sticky top-0 z-40 bg-surface/95 backdrop-blur-md border-b border-line">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-            {onExitPublicMode && (
-              <button
-                type="button"
-                onClick={onExitPublicMode}
-                className="min-h-[38px] px-2.5 sm:px-3 rounded-[10px] border border-line bg-subtle hover:bg-line text-ink-primary text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-                title="Volver a la bóveda"
-                aria-label="Volver a la bóveda"
-              >
-                <ArrowLeft size={15} />
-                <span className="hidden sm:inline">Volver a la app</span>
-                <span className="sm:hidden">Volver</span>
-              </button>
-            )}
             <div className="w-9 h-9 rounded-[10px] bg-subtle border border-line flex items-center justify-center overflow-hidden p-0.5 shrink-0">
               <img src={appLogo} alt="RiftBard Logo" className="w-full h-full object-contain" />
             </div>
@@ -782,7 +769,7 @@ export default function PublicSaleView({ username = null, onExitPublicMode = nul
                 <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-green-50 dark:bg-green-950/50 text-[#15803D] dark:text-green-300 border border-green-200 dark:border-green-800 shrink-0">
                   Venta
                 </span>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FFFBEB] dark:bg-amber-950/50 text-[#92400E] dark:text-amber-300 border border-[#FDE68A] dark:border-amber-700/60 shrink-0">
+                <span className="hidden sm:inline-flex text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FFFBEB] dark:bg-amber-950/50 text-[#92400E] dark:text-amber-300 border border-[#FDE68A] dark:border-amber-700/60 shrink-0">
                   {typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'v3.2.0'}
                 </span>
                 <div className="hidden sm:flex items-center gap-1 pl-2 ml-1 border-l border-line">
@@ -843,23 +830,6 @@ export default function PublicSaleView({ username = null, onExitPublicMode = nul
             >
               <DiscordIcon size={15} />
               <span className="hidden md:inline">{owner.discord || 'xdavider'}</span>
-            </button>
-
-            <button
-              ref={headerCartRef}
-              type="button"
-              onClick={() => setIsOrderModalOpen(true)}
-              className={`min-h-[40px] px-2.5 sm:px-3 rounded-lg text-xs font-semibold border flex items-center gap-1.5 cursor-pointer transition-colors ${totalOrderCount + offeredCards.length > 0
-                ? 'bg-[#B45309] border-[#B45309] text-white'
-                : 'bg-surface hover:bg-subtle border-line text-ink-primary'
-                }`}
-              title="Abrir cesta"
-            >
-              <ShoppingBag size={14} />
-              <span className="hidden sm:inline">Cesta</span>
-              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-black/15 dark:bg-white/15 leading-none tabular-nums">
-                {totalOrderCount + offeredCards.length}
-              </span>
             </button>
           </div>
         </div>

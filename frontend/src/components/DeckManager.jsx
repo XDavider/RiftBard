@@ -2594,7 +2594,7 @@ export default function DeckManager({
 
       {/* Decks Grid — Structured Editorial Cards (Clean Art Strip + Solid Body) */}
       <div 
-        className="p-3 sm:p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 sm:gap-4 pb-24 select-none"
+        className="p-2.5 sm:p-6 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-4 pb-24 select-none"
       >
         {loading ? (
           <div className="col-span-full flex justify-center py-20">
@@ -2729,7 +2729,7 @@ export default function DeckManager({
                 onMouseLeave={hideHoverDeck}
               >
                 {/* Clean Artwork Strip — Zero text overlaid on image */}
-                <div className="relative h-28 sm:h-32 w-full bg-subtle overflow-hidden shrink-0">
+                <div className="relative h-20 sm:h-32 w-full bg-subtle overflow-hidden shrink-0">
                   {deck.legend_image ? (
                     <img
                       src={deck.legend_image}
@@ -2739,37 +2739,37 @@ export default function DeckManager({
                     />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center text-ink-muted">
-                      <BookOpen size={28} />
+                      <BookOpen size={24} className="sm:w-7 sm:h-7" />
                     </div>
                   )}
                 </div>
 
                 {/* Solid Editorial Body */}
-                <div className="p-3.5 flex flex-col gap-3 flex-1 justify-between bg-surface border-t border-line">
-                  <div className="space-y-1.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <h3 className="text-sm sm:text-base font-bold text-ink-primary leading-snug line-clamp-1 group-hover:text-[#B45309] transition-colors">
+                <div className="p-2.5 sm:p-3.5 flex flex-col gap-2 sm:gap-3 flex-1 justify-between bg-surface border-t border-line">
+                  <div className="space-y-1 sm:space-y-1.5">
+                    <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-0.5 sm:gap-2">
+                      <h3 className="text-xs sm:text-base font-bold text-ink-primary leading-snug line-clamp-1 group-hover:text-[#B45309] transition-colors">
                         {deck.name}
                       </h3>
-                      <span className="text-[11px] font-medium text-ink-muted shrink-0">
+                      <span className="text-[10px] sm:text-[11px] font-medium text-ink-muted shrink-0">
                         {new Date(deck.created_at).toLocaleDateString()}
                       </span>
                     </div>
 
                     {/* Domains + Legality Badges */}
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1 sm:gap-1.5">
                       {(deck.rune_domains && deck.rune_domains.length > 0 ? deck.rune_domains : ['Neutral']).map((dom) => {
                         const dNorm = dom.charAt(0).toUpperCase() + dom.slice(1).toLowerCase();
                         return (
                           <span
                             key={dom}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-app border border-line text-[11px] font-semibold text-ink-primary"
+                            className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md bg-app border border-line text-[10px] sm:text-[11px] font-semibold text-ink-primary"
                           >
                             {dom !== 'Neutral' && (
                               <img
                                 src={`https://cdn.piltoverarchive.com/colors/${dNorm}.webp`}
                                 alt={dom}
-                                className="w-3.5 h-3.5 object-contain"
+                                className="w-3 h-3 sm:w-3.5 sm:h-3.5 object-contain"
                                 onError={(e) => { e.target.style.display = 'none'; }}
                               />
                             )}
@@ -2781,8 +2781,8 @@ export default function DeckManager({
                   </div>
 
                   {/* Progress & Counts */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-[11px] font-semibold">
+                  <div className="space-y-1 sm:space-y-1.5">
+                    <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-semibold">
                       <span className="text-ink-secondary tabular-nums">
                         MD <strong className="text-ink-primary">{mainOwned}/{mainTotal}</strong>
                       </span>
@@ -2800,36 +2800,36 @@ export default function DeckManager({
                     </div>
                   </div>
 
-                  {/* Touch-friendly 44px Actions Row */}
+                  {/* Touch-friendly Actions Row */}
                   <div
-                    className="flex items-center gap-1.5 pt-2 border-t border-line"
+                    className="flex items-center gap-1 sm:gap-1.5 pt-1.5 sm:pt-2 border-t border-line"
                     onTouchStart={(e) => e.stopPropagation()}
                   >
                     <button
                       type="button"
                       onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggleFavoriteDeck(deck.id, deck.favorite); }}
-                      className={`min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] rounded-lg flex items-center justify-center border transition-colors cursor-pointer ${
+                      className={`min-w-[34px] min-h-[34px] sm:min-w-[36px] sm:min-h-[36px] rounded-lg flex items-center justify-center border transition-colors cursor-pointer ${
                         deck.favorite
                           ? 'bg-red-50 dark:bg-red-950/50 text-[#B91C1C] dark:text-red-400 border-red-200 dark:border-red-800'
                           : 'bg-app text-ink-secondary hover:text-[#B91C1C] border-line'
                       }`}
                       title={deck.favorite ? 'Quitar de favoritos' : 'Favorito'}
                     >
-                      <Heart size={15} className={deck.favorite ? 'fill-current' : ''} />
+                      <Heart size={14} className={deck.favorite ? 'fill-current' : ''} />
                     </button>
 
                     <button
                       type="button"
                       onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleExportDeckFromList(deck); }}
                       disabled={exportingDeckId === deck.id}
-                      className={`min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] rounded-lg flex items-center justify-center border transition-colors cursor-pointer ${
+                      className={`min-w-[34px] min-h-[34px] sm:min-w-[36px] sm:min-h-[36px] rounded-lg flex items-center justify-center border transition-colors cursor-pointer ${
                         exportedDeckId === deck.id
                           ? 'bg-green-50 dark:bg-green-950/50 text-[#15803D] dark:text-green-400 border-green-200 dark:border-green-800'
                           : 'bg-app text-ink-secondary hover:text-ink-primary border-line'
                       }`}
                       title="Exportar mazo"
                     >
-                      {exportedDeckId === deck.id ? <Check size={15} /> : <Download size={15} />}
+                      {exportedDeckId === deck.id ? <Check size={14} /> : <Download size={14} />}
                     </button>
 
                     <div className="flex-1" />
@@ -2837,10 +2837,10 @@ export default function DeckManager({
                     <button
                       type="button"
                       onClick={(e) => { e.preventDefault(); e.stopPropagation(); deleteDeck(deck.id); }}
-                      className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] rounded-lg bg-app hover:bg-red-50 dark:hover:bg-red-950/50 text-ink-secondary hover:text-[#B91C1C] dark:hover:text-red-400 border border-line flex items-center justify-center transition-colors cursor-pointer"
+                      className="min-w-[34px] min-h-[34px] sm:min-w-[36px] sm:min-h-[36px] rounded-lg bg-app hover:bg-red-50 dark:hover:bg-red-950/50 text-ink-secondary hover:text-[#B91C1C] dark:hover:text-red-400 border border-line flex items-center justify-center transition-colors cursor-pointer"
                       title="Eliminar mazo"
                     >
-                      <Trash2 size={15} />
+                      <Trash2 size={14} />
                     </button>
                   </div>
                 </div>

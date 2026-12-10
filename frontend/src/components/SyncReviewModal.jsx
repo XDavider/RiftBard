@@ -129,7 +129,7 @@ export default function SyncReviewModal({ isOpen, previewData, onClose, onApply,
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-line bg-canvas/50">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-line bg-app/70">
           <div className="flex items-center gap-3">
             <div className="p-2 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
               <Database size={18} />
@@ -147,7 +147,7 @@ export default function SyncReviewModal({ isOpen, previewData, onClose, onApply,
             type="button"
             onClick={onClose}
             disabled={applying}
-            className="p-1.5 rounded-lg text-ink-secondary hover:text-ink-primary hover:bg-surface-hover transition-colors disabled:opacity-50"
+            className="p-1.5 rounded-lg text-ink-secondary hover:text-ink-primary hover:bg-subtle transition-colors disabled:opacity-50"
             aria-label="Cerrar"
           >
             <X size={18} />
@@ -170,8 +170,8 @@ export default function SyncReviewModal({ isOpen, previewData, onClose, onApply,
                   onClick={() => setActiveTab(tab.key)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors border ${
                     activeTab === tab.key
-                      ? 'bg-ink-primary text-canvas border-ink-primary'
-                      : 'bg-canvas text-ink-secondary border-line hover:text-ink-primary'
+                      ? 'bg-[#B45309] text-white border-[#B45309]'
+                      : 'bg-app text-ink-secondary border-line hover:text-ink-primary hover:bg-subtle'
                   }`}
                 >
                   <span className={activeTab === tab.key ? '' : (tab.badge || '')}>{tab.label}</span>
@@ -183,14 +183,14 @@ export default function SyncReviewModal({ isOpen, previewData, onClose, onApply,
               <button
                 type="button"
                 onClick={() => selectVisible(true)}
-                className="px-2.5 py-1 rounded-lg text-xs font-medium border border-line bg-canvas text-ink-primary hover:bg-surface-hover transition-colors"
+                className="px-2.5 py-1 rounded-lg text-xs font-medium border border-line bg-app text-ink-primary hover:bg-subtle transition-colors"
               >
                 Marcar visibles
               </button>
               <button
                 type="button"
                 onClick={() => selectVisible(false)}
-                className="px-2.5 py-1 rounded-lg text-xs font-medium border border-line bg-canvas text-ink-secondary hover:text-ink-primary hover:bg-surface-hover transition-colors"
+                className="px-2.5 py-1 rounded-lg text-xs font-medium border border-line bg-app text-ink-secondary hover:text-ink-primary hover:bg-subtle transition-colors"
               >
                 Desmarcar visibles
               </button>
@@ -204,7 +204,7 @@ export default function SyncReviewModal({ isOpen, previewData, onClose, onApply,
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Filtrar por nombre, código (ej. VEN-R06B), set o ID..."
-              className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg bg-canvas border border-line text-ink-primary placeholder:text-ink-secondary/70 focus:outline-none focus:border-amber-500"
+              className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg bg-app border border-line text-ink-primary placeholder:text-ink-muted focus:outline-none focus:border-amber-500"
             />
           </div>
         </div>
@@ -231,8 +231,8 @@ export default function SyncReviewModal({ isOpen, previewData, onClose, onApply,
                   key={`${item._kind}-${item.id}`}
                   className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-colors ${
                     checked
-                      ? 'bg-canvas border-amber-500/40'
-                      : 'bg-canvas/40 border-line opacity-75 hover:opacity-100'
+                      ? 'bg-app border-amber-500/40'
+                      : 'bg-app/50 border-line opacity-75 hover:opacity-100'
                   }`}
                 >
                   <input
@@ -305,7 +305,7 @@ export default function SyncReviewModal({ isOpen, previewData, onClose, onApply,
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3.5 border-t border-line bg-canvas/50 flex flex-wrap items-center justify-between gap-3">
+        <div className="px-5 py-3.5 border-t border-line bg-app/70 flex flex-wrap items-center justify-between gap-3">
           <div className="text-xs text-ink-secondary">
             Seleccionados: <strong className="text-ink-primary">{selectedUpsertIds.size}</strong> añadir/actualizar
             {selectedDeleteIds.size > 0 && (

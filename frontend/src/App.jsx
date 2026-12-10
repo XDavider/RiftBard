@@ -378,6 +378,7 @@ function App() {
   useEffect(() => {
     const isDark = theme === 'dark';
     document.documentElement.classList.toggle('dark', isDark);
+    document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) metaTheme.setAttribute('content', isDark ? '#191B20' : '#FFFFFF');
     try {
@@ -2789,7 +2790,7 @@ function App() {
       {/* Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Navegación principal"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-surface/95 backdrop-blur-md border-t border-line px-3 py-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] flex items-center gap-1"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-surface border-t border-line px-3 py-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] flex items-center gap-1"
       >
         <button
           type="button"

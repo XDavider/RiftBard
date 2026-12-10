@@ -9,6 +9,29 @@
  */
 export const CHANGELOG = [
   {
+    version: 'v3.2.1',
+    date: '2026-12-10',
+    title: 'Mejoras visuales en móvil, modo oscuro y vista previa social',
+    changes: [
+      {
+        type: 'fix',
+        text: 'Vista previa de imagen OpenGraph al compartir enlaces de venta desde WhatsApp móvil optimizada con caché CDN compartida y JPEG baseline.'
+      },
+      {
+        type: 'improvement',
+        text: 'Cabecera de la página pública de venta más limpia en móvil: se eliminan los botones redundantes de Volver y Cesta superior para evitar que la información se apelotone.'
+      },
+      {
+        type: 'improvement',
+        text: 'Listado de Mazos en móvil adaptado a 2 columnas compactas y legibles en lugar de tarjetas a pantalla completa.'
+      },
+      {
+        type: 'fix',
+        text: 'Barra inferior del sistema en móvil y selectores/buscador del menú de sincronización corregidos para respetar correctamente el modo oscuro.'
+      }
+    ]
+  },
+  {
     version: 'v3.2.0',
     date: '2026-12-09',
     title: 'Avatares de Leyenda, comunidad automática y vista previa social',

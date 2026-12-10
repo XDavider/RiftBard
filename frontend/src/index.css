@@ -3,6 +3,7 @@
 @tailwind utilities;
 
 :root {
+  color-scheme: light;
   --bg-app: 247 246 242;       /* #F7F6F2 */
   --bg-surface: 255 255 255;   /* #FFFFFF */
   --bg-subtle: 239 236 230;    /* #EFECE6 */
@@ -14,6 +15,7 @@
 }
 
 html.dark {
+  color-scheme: dark;
   --bg-app: 17 18 21;          /* #111215 */
   --bg-surface: 25 27 32;      /* #191B20 */
   --bg-subtle: 34 37 44;       /* #22252C */
@@ -25,8 +27,11 @@ html.dark {
 }
 
 @layer base {
+  html,
   body {
     background-color: rgb(var(--bg-app));
+  }
+  body {
     color: rgb(var(--text-primary));
     @apply antialiased selection:bg-[#B45309]/20 font-sans min-h-screen overflow-x-hidden transition-colors duration-150;
   }
