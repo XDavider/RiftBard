@@ -316,6 +316,16 @@ function App() {
   // Top expandable filter tray (Card filters accordion in header)
   const [showCardFilters, setShowCardFilters] = useState(false);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
+  const [menuDragY, setMenuDragY] = useState(0);
+  const [isDraggingMenu, setIsDraggingMenu] = useState(false);
+  const menuDragRef = useRef({ active: false, startY: 0, moved: false, suppressClick: false });
+
+  const closeMobileMenu = () => {
+    setShowMobileMenu(false);
+    setMenuDragY(0);
+    setIsDraggingMenu(false);
+    menuDragRef.current = { active: false, startY: 0, moved: false, suppressClick: false };
+  };
   const [showAddCustomModal, setShowAddCustomModal] = useState(false);
   const [showTutorial, setShowTutorial] = useState(false);
   const [showChangelog, setShowChangelog] = useState(false);
@@ -2843,17 +2853,79 @@ function App() {
       {/* Mobile Action Sheet Menu */}
       {showMobileMenu && (
         <div
-          className="md:hidden fixed inset-0 z-50 flex items-end bg-black/40 backdrop-blur-sm"
-          onClick={() => setShowMobileMenu(false)}
+          className="md:hidden fixed inset-0 z-50 flex items-end bg-black/40 backdrop-blur-sm transition-opacity"
+          style={{ opacity: menuDragY > 0 ? Math.max(0.15, 1 - menuDragY / 350) : 1 }}
+          onClick={closeMobileMenu}
         >
           <div
-            className="w-full bg-surface border-t border-line rounded-t-2xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] space-y-2"
+            className="w-full bg-surface border-t border-line rounded-t-2xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] space-y-2 select-none"
+            style={{
+              transform: `translateY(${menuDragY}px)`,
+              transition: isDraggingMenu ? 'none' : 'transform 0.2s ease-out',
+              touchAction: 'none'
+            }}
             onClick={(e) => e.stopPropagation()}
+            onClickCapture={(e) => {
+              if (menuDragRef.current.suppressClick) {
+                e.stopPropagation();
+                e.preventDefault();
+                menuDragRef.current.suppressClick = false;
+              }
+            }}
+            onPointerDown={(e) => {
+              if (e.button !== undefined && e.button !== 0) return;
+              menuDragRef.current = { active: true, startY: e.clientY, moved: false, suppressClick: false };
+            }}
+            onPointerMove={(e) => {
+              const drag = menuDragRef.current;
+              if (!drag.active) return;
+              const dy = e.clientY - drag.startY;
+              if (!drag.moved && dy > 8) {
+                drag.moved = true;
+                setIsDraggingMenu(true);
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {}
+              }
+              if (drag.moved) {
+                setMenuDragY(Math.max(0, dy));
+              }
+            }}
+            onPointerUp={(e) => {
+              const drag = menuDragRef.current;
+              if (!drag.active) return;
+              const dy = e.clientY - drag.startY;
+              const shouldClose = drag.moved && dy > 90;
+              const wasMoved = drag.moved;
+              drag.active = false;
+              drag.moved = false;
+              if (wasMoved) {
+                drag.suppressClick = true;
+                setTimeout(() => { menuDragRef.current.suppressClick = false; }, 50);
+              }
+              try {
+                if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                }
+              } catch {}
+              if (shouldClose) {
+                closeMobileMenu();
+              } else {
+                setIsDraggingMenu(false);
+                setMenuDragY(0);
+              }
+            }}
+            onPointerCancel={() => {
+              menuDragRef.current.active = false;
+              menuDragRef.current.moved = false;
+              setIsDraggingMenu(false);
+              setMenuDragY(0);
+            }}
           >
-            <div className="flex justify-center pb-2">
-              <div className="w-10 h-1 rounded-full bg-[#D0CEC6]" />
+            <div className="flex justify-center pb-2 cursor-grab active:cursor-grabbing">
+              <div className="w-10 h-1.5 rounded-full bg-[#D0CEC6]" />
             </div>
-            <div className="flex items-center justify-between px-1 pb-2 border-b border-line">
+            <div className="flex items-center justify-between px-1 pb-2 border-b border-line cursor-grab active:cursor-grabbing">
               <span className="text-sm font-bold text-ink-primary">Opciones de RiftBard</span>
               <span className="text-xs font-semibold text-[#B45309]">{completionPercentage}% completado</span>
             </div>
