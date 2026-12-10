@@ -2075,9 +2075,63 @@ async function handlePublicSaleOg(req, res) {
   </body>
 </html>`;
 
+  res.removeHeader('Vary');
+  res.removeHeader('Access-Control-Allow-Credentials');
+  res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300');
+  res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=600');
   res.status(200).send(html);
+}
+
+async function buildPublicSaleOgImageBuffer(avatarUrl, logoPath) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6000);
+  let avatarBuf;
+  try {
+    const imgRes = await fetch(avatarUrl, { signal: controller.signal });
+    if (!imgRes.ok) throw new Error(`Avatar fetch failed: ${imgRes.status}`);
+    avatarBuf = Buffer.from(await imgRes.arrayBuffer());
+  } finally {
+    clearTimeout(timer);
+  }
+
+  const meta = await sharp(avatarBuf).metadata();
+  let basePipeline = sharp(avatarBuf);
+  if (meta.width && meta.height && meta.height > meta.width * 1.1) {
+    const cropSize = Math.round(meta.width * 0.78);
+    const left = Math.max(0, Math.round((meta.width - cropSize) / 2));
+    const top = Math.min(Math.max(0, Math.round(meta.height * 0.08)), Math.max(0, meta.height - cropSize));
+    basePipeline = basePipeline.extract({ left, top, width: cropSize, height: cropSize });
+  }
+  const baseSquare = await basePipeline
+    .resize(512, 512, { fit: 'cover', position: 'top' })
+    .png()
+    .toBuffer();
+
+  const badgeSize = 132;
+  const logoSize = 108;
+  const margin = 18;
+  const badgeSvg = Buffer.from(
+    `<svg width="${badgeSize}" height="${badgeSize}" xmlns="http://www.w3.org/2000/svg">
+      <rect x="0" y="0" width="${badgeSize}" height="${badgeSize}" rx="26" ry="26" fill="rgba(15, 23, 42, 0.82)" stroke="rgba(255,255,255,0.22)" stroke-width="3"/>
+    </svg>`
+  );
+  const logoResized = await sharp(logoPath)
+    .resize(logoSize, logoSize, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+    .png()
+    .toBuffer();
+
+  return sharp(baseSquare)
+    .composite([
+      { input: badgeSvg, left: 512 - badgeSize - margin, top: 512 - badgeSize - margin },
+      {
+        input: logoResized,
+        left: 512 - badgeSize - margin + Math.round((badgeSize - logoSize) / 2),
+        top: 512 - badgeSize - margin + Math.round((badgeSize - logoSize) / 2)
+      }
+    ])
+    .jpeg({ quality: 86, progressive: false })
+    .toBuffer();
 }
 
 async function handlePublicSaleOgImage(req, res) {
@@ -2085,71 +2139,55 @@ async function handlePublicSaleOgImage(req, res) {
   const fallbackPath = path.join(__dirname, 'assets', 'riftbard-og.png');
   const logoPath = path.join(__dirname, 'assets', 'riftbard.png');
 
+  res.removeHeader('Vary');
+  res.removeHeader('Access-Control-Allow-Credentials');
+  res.setHeader('Access-Control-Allow-Origin', '*');
+
   if (!targetUsername || targetUsername.toLowerCase() === 'pruebas') {
+    res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400');
     return res.sendFile(fallbackPath);
   }
 
   try {
-    const userRes = await pool.query(
-      'SELECT avatar_url, is_public FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1',
-      [targetUsername]
+    const compositeBuf = await cached(
+      `ogImage:${targetUsername.toLowerCase()}`,
+      USER_DATA_TTL_MS,
+      async () => {
+        const userRes = await pool.query(
+          'SELECT avatar_url, is_public FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1',
+          [targetUsername]
+        );
+        if (userRes.rows.length === 0 || !userRes.rows[0].is_public || !userRes.rows[0].avatar_url) {
+          return null;
+        }
+        return buildPublicSaleOgImageBuffer(userRes.rows[0].avatar_url, logoPath);
+      },
+      async () => {
+        const r = await pool.query(
+          'SELECT COALESCE(avatar_url, \'\') || \':\' || COALESCE(is_public::text, \'false\') AS v FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1',
+          [targetUsername]
+        );
+        return r.rows[0]?.v || 'missing';
+      }
     );
-    if (userRes.rows.length === 0 || !userRes.rows[0].is_public || !userRes.rows[0].avatar_url) {
+
+    if (!compositeBuf) {
+      res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400');
       return res.sendFile(fallbackPath);
     }
 
-    const avatarUrl = userRes.rows[0].avatar_url;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 6000);
-    let avatarBuf;
-    try {
-      const imgRes = await fetch(avatarUrl, { signal: controller.signal });
-      if (!imgRes.ok) throw new Error(`Avatar fetch failed: ${imgRes.status}`);
-      avatarBuf = Buffer.from(await imgRes.arrayBuffer());
-    } finally {
-      clearTimeout(timer);
-    }
-
-    const meta = await sharp(avatarBuf).metadata();
-    let basePipeline = sharp(avatarBuf);
-    if (meta.width && meta.height && meta.height > meta.width * 1.1) {
-      const cropSize = Math.round(meta.width * 0.78);
-      const left = Math.max(0, Math.round((meta.width - cropSize) / 2));
-      const top = Math.min(Math.max(0, Math.round(meta.height * 0.08)), Math.max(0, meta.height - cropSize));
-      basePipeline = basePipeline.extract({ left, top, width: cropSize, height: cropSize });
-    }
-    const baseSquare = await basePipeline
-      .resize(512, 512, { fit: 'cover', position: 'top' })
-      .png()
-      .toBuffer();
-
-    const badgeSize = 132;
-    const logoSize = 108;
-    const margin = 18;
-    const badgeSvg = Buffer.from(
-      `<svg width="${badgeSize}" height="${badgeSize}" xmlns="http://www.w3.org/2000/svg">
-        <rect x="0" y="0" width="${badgeSize}" height="${badgeSize}" rx="26" ry="26" fill="rgba(15, 23, 42, 0.82)" stroke="rgba(255,255,255,0.22)" stroke-width="3"/>
-      </svg>`
-    );
-    const logoResized = await sharp(logoPath)
-      .resize(logoSize, logoSize, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
-      .png()
-      .toBuffer();
-
-    const compositeBuf = await sharp(baseSquare)
-      .composite([
-        { input: badgeSvg, left: 512 - badgeSize - margin, top: 512 - badgeSize - margin },
-        {
-          input: logoResized,
-          left: 512 - badgeSize - margin + Math.round((badgeSize - logoSize) / 2),
-          top: 512 - badgeSize - margin + Math.round((badgeSize - logoSize) / 2)
-        }
-      ])
-      .jpeg({ quality: 86, mozjpeg: true })
-      .toBuffer();
-
+    const hasVersion = Boolean(req.query && req.query.v);
     res.setHeader('Content-Type', 'image/jpeg');
-    res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=3600');
+    res.setHeader('Content-Length', String(compositeBuf.length));
+    res.setHeader(
+      'Cache-Control',
+      hasVersion
+        ? 'public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400'
+        : 'public, max-age=300, s-maxage=86400, stale-while-revalidate=86400'
+    );
+    if (req.method === 'HEAD') {
+      return res.status(200).end();
+    }
     return res.status(200).send(compositeBuf);
   } catch (err) {
     console.error('Error generating OG composite image:', err);
