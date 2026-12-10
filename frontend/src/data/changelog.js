@@ -9,6 +9,29 @@
  */
 export const CHANGELOG = [
   {
+    version: 'v3.2.2',
+    date: '2026-12-10',
+    title: 'Menú móvil deslizable, perfil siempre visible y modal de miembros',
+    changes: [
+      {
+        type: 'improvement',
+        text: 'El menú de opciones en móvil ahora se puede arrastrar hacia abajo para cerrarlo de forma fluida.'
+      },
+      {
+        type: 'feat',
+        text: 'En Comunidad, tu perfil ahora aparece siempre visible arriba en modo lectura, con el botón Editar perfil para modificarlo cuando quieras y diseño adaptado a móvil.'
+      },
+      {
+        type: 'feat',
+        text: 'La pestaña Miembros se abre por defecto al entrar en Comunidad y pulsar en cualquier miembro abre un modal con su perfil completo, notas de entrega y botón de Discord.'
+      },
+      {
+        type: 'feat',
+        text: 'Los nuevos usuarios reciben automáticamente una leyenda aleatoria como foto de perfil al crear su cuenta.'
+      }
+    ]
+  },
+  {
     version: 'v3.2.1',
     date: '2026-12-10',
     title: 'Mejoras visuales en móvil, modo oscuro y vista previa social',
