@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback, useDeferredValue, lazy, Suspense } from 'react';
 import Card, { isAlwaysFoil, isAutoSurplusRarity, isCommonRune, getPlaysetTarget, isPromoCard } from './components/Card';
 import VaultLockScreen from './components/VaultLockScreen';
-import AddCustomItemModal, { PREDEFINED_EXPANSIONS } from './components/AddCustomItemModal';
+import AddCustomItemModal from './components/AddCustomItemModal';
 import LoopingCarousel from './components/LoopingCarousel';
 import TutorialModal, { TUTORIAL_STORAGE_KEY } from './components/TutorialModal';
 import appLogo from './assets/logo.webp';
@@ -75,8 +75,33 @@ const DOMAIN_STYLES = {
     activeBg: 'bg-[#15803D] border-[#15803D] text-white',
     inactiveBg: 'bg-surface text-ink-primary border-line hover:bg-green-50 hover:text-[#15803D]',
     dot: 'bg-green-500'
+  },
+  Colorless: {
+    border: 'hover:border-slate-400',
+    activeBg: 'bg-slate-600 border-slate-600 text-white',
+    inactiveBg: 'bg-surface text-ink-primary border-line hover:bg-slate-100 hover:text-slate-700',
+    dot: 'bg-slate-400'
   }
 };
+
+const DEFAULT_DOMAIN_STYLE = {
+  border: 'hover:border-slate-400',
+  activeBg: 'bg-slate-700 border-slate-700 text-white',
+  inactiveBg: 'bg-surface text-ink-primary border-line hover:bg-slate-100 hover:text-slate-700',
+  dot: 'bg-slate-400'
+};
+
+const RARITY_COLOR_MAP = {
+  Common: 'bg-slate-400',
+  Uncommon: 'bg-emerald-500',
+  Rare: 'bg-blue-500',
+  Epic: 'bg-purple-500',
+  Promo: 'bg-rose-500',
+  Showcase: 'bg-amber-500'
+};
+const RARITY_ORDER = ['Common', 'Uncommon', 'Rare', 'Epic', 'Promo', 'Showcase'];
+const TYPE_ORDER = ['Unit', 'Spell', 'Battlefield', 'Gear', 'Legend', 'Rune', 'Token', 'Producto'];
+const DOMAIN_ORDER = ['Mind', 'Order', 'Body', 'Chaos', 'Fury', 'Calm', 'Colorless'];
 
 const MultiSelectDropdown = ({ title, options, selected, onChange, defaultText = "Any" }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -412,6 +437,10 @@ function App() {
   const filterOptions = useMemo(() => {
     const expansionCounts = {};
     const keywordCounts = {};
+    const raritySet = new Set();
+    const typeSet = new Set();
+    const domainSet = new Set();
+    let maxEnergyCost = 7;
     const superTypeCounts = {
       'Signature': 0,
       'Basic': 0,
@@ -437,10 +466,31 @@ function App() {
 
       if (c.set_name) {
         const exp = c.set_name.trim();
-        // Only include standard / predefined expansions in global dropdown filters
-        if (PREDEFINED_EXPANSIONS.includes(exp)) {
+        if (exp) {
           expansionCounts[exp] = (expansionCounts[exp] || 0) + 1;
         }
+      }
+
+      if (c.rarity) {
+        const r = c.rarity.trim();
+        if (r) raritySet.add(r);
+      }
+
+      if (c.card_type) {
+        const t = c.card_type.trim();
+        if (t) typeSet.add(t);
+      }
+
+      if (c.element) {
+        c.element.split(',').forEach(part => {
+          const d = part.trim();
+          if (d && d !== 'Neutral') domainSet.add(d);
+        });
+      }
+
+      if (c.energy_cost !== null && c.energy_cost !== undefined && !Number.isNaN(Number(c.energy_cost))) {
+        const numCost = Number(c.energy_cost);
+        if (numCost > maxEnergyCost) maxEnergyCost = numCost;
       }
 
       const textToScan = c.ability_text || c.effect;
@@ -470,11 +520,25 @@ function App() {
       if (c.card_type === 'Unit' && legendPrefixes.has(c.name.split(/[-–,]/)[0].trim())) superTypeCounts['Champion'] = (superTypeCounts['Champion'] || 0) + 1;
     });
 
+    const sortByOrder = (items, orderList) =>
+      Array.from(items).sort((a, b) => {
+        const ia = orderList.indexOf(a);
+        const ib = orderList.indexOf(b);
+        if (ia !== -1 && ib !== -1) return ia - ib;
+        if (ia !== -1) return -1;
+        if (ib !== -1) return 1;
+        return a.localeCompare(b);
+      });
+
     return {
       expansions: Object.entries(expansionCounts).sort((a, b) => b[1] - a[1]),
       keywords: Object.entries(keywordCounts).sort((a, b) => b[1] - a[1]),
       superTypes: Object.entries(superTypeCounts).sort((a, b) => b[1] - a[1]),
-      legends: Array.from(legendPrefixes).sort()
+      legends: Array.from(legendPrefixes).sort(),
+      rarities: sortByOrder(raritySet, RARITY_ORDER),
+      cardTypes: sortByOrder(typeSet, TYPE_ORDER),
+      domains: sortByOrder(domainSet, DOMAIN_ORDER),
+      maxEnergyCost
     };
   }, [allCards]);
 
@@ -1922,12 +1986,11 @@ function App() {
                     <div className="grid grid-cols-2 gap-1.5">
                       {[
                         { label: 'Todas', value: '' },
-                        { label: 'Common', value: 'Common', color: 'bg-slate-400' },
-                        { label: 'Uncommon', value: 'Uncommon', color: 'bg-emerald-500' },
-                        { label: 'Rare', value: 'Rare', color: 'bg-blue-500' },
-                        { label: 'Epic', value: 'Epic', color: 'bg-purple-500' },
-                        { label: 'Promo', value: 'Promo', color: 'bg-rose-500' },
-                        { label: 'Showcase', value: 'Showcase', color: 'bg-amber-500' },
+                        ...filterOptions.rarities.map(r => ({
+                          label: r,
+                          value: r,
+                          color: RARITY_COLOR_MAP[r] || 'bg-slate-500'
+                        }))
                       ].map(r => (
                         <button
                           key={r.value}
@@ -1946,29 +2009,55 @@ function App() {
                   </div>
 
                   {/* Coste de Energía */}
-                  <div className="space-y-2 pt-3 border-t border-line">
+                  <div className="space-y-2.5 pt-3 border-t border-line">
                     <div className="flex items-center justify-between">
                       <label className="text-[11px] font-bold text-ink-secondary uppercase tracking-wider flex items-center gap-1.5">
                         <Flame size={12} className="text-[#B45309]" /> Coste de Energía
                       </label>
-                      {cost !== '' && (
-                        <button type="button" onClick={() => setCost('')} className="text-[11px] text-[#B45309] font-semibold">Limpiar</button>
-                      )}
+                      <div className="flex items-center gap-2">
+                        <span className={`px-2 py-0.5 rounded-md text-xs font-bold border ${cost !== ''
+                          ? 'bg-[#B45309] border-[#B45309] text-white'
+                          : 'bg-subtle border-line text-ink-secondary'
+                          }`}>
+                          {cost === '' ? 'All' : cost}
+                        </span>
+                        {cost !== '' && (
+                          <button type="button" onClick={() => setCost('')} className="text-[11px] text-[#B45309] font-semibold">Limpiar</button>
+                        )}
+                      </div>
                     </div>
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {['', '0', '1', '2', '3', '4', '5', '6', '7'].map(cVal => (
-                        <button
-                          key={cVal}
-                          type="button"
-                          onClick={() => setCost(cVal)}
-                          className={`min-w-[40px] min-h-[40px] px-2.5 rounded-[10px] text-xs font-bold flex items-center justify-center transition-colors border ${cost === cVal
-                            ? 'bg-[#B45309] border-[#B45309] text-white'
-                            : 'bg-surface text-ink-primary border-line hover:bg-app'
-                            }`}
-                        >
-                          {cVal === '' ? 'Todos' : cVal}
-                        </button>
-                      ))}
+                    <div className="px-1 pt-1">
+                      <input
+                        type="range"
+                        min={-1}
+                        max={filterOptions.maxEnergyCost}
+                        step={1}
+                        value={cost === '' ? -1 : Number(cost)}
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          setCost(val < 0 ? '' : String(val));
+                        }}
+                        aria-label="Coste de Energía"
+                        className="w-full h-2 rounded-lg appearance-none cursor-pointer bg-subtle accent-[#B45309]"
+                      />
+                      <div className="flex items-center justify-between mt-1.5 gap-0.5">
+                        {[-1, ...Array.from({ length: filterOptions.maxEnergyCost + 1 }, (_, i) => i)].map(val => {
+                          const isSelected = (cost === '' && val === -1) || (cost !== '' && Number(cost) === val);
+                          return (
+                            <button
+                              key={val}
+                              type="button"
+                              onClick={() => setCost(val < 0 ? '' : String(val))}
+                              className={`text-[10px] leading-none py-1 px-0.5 rounded transition-colors cursor-pointer ${isSelected
+                                ? 'font-extrabold text-[#B45309]'
+                                : 'font-medium text-ink-muted hover:text-ink-primary'
+                                }`}
+                            >
+                              {val < 0 ? 'All' : val}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                   </div>
 
@@ -1981,7 +2070,7 @@ function App() {
                       )}
                     </div>
                     <div className="grid grid-cols-2 gap-1.5">
-                      {['Unit', 'Spell', 'Battlefield', 'Gear', 'Legend', 'Rune'].map(t => {
+                      {filterOptions.cardTypes.map(t => {
                         const isSelected = type.includes(t);
                         return (
                           <button
@@ -2022,8 +2111,8 @@ function App() {
                       </div>
                     </div>
                     <div className="grid grid-cols-2 gap-1.5">
-                      {['Mind', 'Order', 'Body', 'Chaos', 'Fury', 'Calm'].map(d => {
-                        const style = DOMAIN_STYLES[d];
+                      {filterOptions.domains.map(d => {
+                        const style = DOMAIN_STYLES[d] || DEFAULT_DOMAIN_STYLE;
                         const isSelected = domain.includes(d);
                         return (
                           <button

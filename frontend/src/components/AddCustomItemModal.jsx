@@ -349,7 +349,7 @@ export default function AddCustomItemModal({ isOpen, onClose, API_URL, existingE
             >
               {Array.from(new Set([
                 ...PREDEFINED_EXPANSIONS,
-                ...existingExpansions.filter(exp => PREDEFINED_EXPANSIONS.includes(exp))
+                ...existingExpansions
               ])).map(exp => (
                 <option key={exp} value={exp}>{exp}</option>
               ))}

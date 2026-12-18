@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import appLogo from '../assets/logo.webp';
-import { PREDEFINED_EXPANSIONS } from './AddCustomItemModal';
 import LoopingCarousel from './LoopingCarousel';
 import {
   Search, Filter, ShoppingBag, X, Copy,
@@ -351,8 +350,9 @@ export default function PublicSaleView({ username = null, onExitPublicMode = nul
   const expansionOptions = useMemo(() => {
     const counts = {};
     allCards.forEach(card => {
-      if (card.set_name && PREDEFINED_EXPANSIONS.includes(card.set_name)) {
-        counts[card.set_name] = (counts[card.set_name] || 0) + 1;
+      if (card.set_name && card.set_name.trim()) {
+        const exp = card.set_name.trim();
+        counts[exp] = (counts[exp] || 0) + 1;
       }
     });
     return Object.entries(counts).sort((a, b) => b[1] - a[1]);

@@ -9,6 +9,29 @@
  */
 export const CHANGELOG = [
   {
+    version: 'v3.4.0',
+    date: '2026-12-18',
+    title: 'Expansión Legacy, filtros automáticos y selector deslizante de coste',
+    changes: [
+      {
+        type: 'feat',
+        text: 'Añadidas las cartas de la expansión Legacy y otras expansiones y promociones que faltaban en el catálogo.'
+      },
+      {
+        type: 'feat',
+        text: 'Los filtros de Expansión, Tipo de Carta, Rareza y Dominio ahora se actualizan automáticamente con cada sincronización para incluir cualquier novedad al instante.'
+      },
+      {
+        type: 'improvement',
+        text: 'Nuevo control deslizante para el Coste de Energía que permite recorrer desde All hasta el coste máximo existente en el catálogo.'
+      },
+      {
+        type: 'fix',
+        text: 'Corregida la sincronización para que cartas distintas que comparten código promocional (como OPP-051) coexistan sin sobrescribirse entre sí.'
+      }
+    ]
+  },
+  {
     version: 'v3.3.0',
     date: '2026-12-11',
     title: 'Velocidad, seguridad reforzada y navegación instantánea',
