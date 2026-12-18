@@ -111,7 +111,8 @@ function computeCardDiff(dbRow, normalized) {
   return diffs;
 }
 
-async function migrateLegacyCardIds(client, targetCards) {
+async function migrateLegacyCardIds(client, targetCards, allRemoteCards = targetCards) {
+  const allRemoteIdSet = new Set(allRemoteCards.map(c => c.id));
   const rhByCode = new Map();
   for (const c of targetCards) {
     if (c.riftboundId) {
@@ -128,7 +129,10 @@ async function migrateLegacyCardIds(client, targetCards) {
 
   for (const dbCard of existingCards) {
     if (!dbCard.card_code) continue;
-    const rhCard = rhByCode.get(dbCard.card_code);
+    // Never overwrite or migrate a card whose ID still exists in the remote catalog
+    if (allRemoteIdSet.has(dbCard.id)) continue;
+
+    const rhCard = rhByCode.get(dbCard.card_code.toUpperCase());
     if (rhCard && rhCard.id !== dbCard.id) {
       const oldId = dbCard.id;
       const newId = rhCard.id;
@@ -227,7 +231,8 @@ export async function previewSyncCards() {
       dbById.set(row.id, row);
       if (row.card_code) {
         const code = row.card_code.toUpperCase();
-        if (!dbByCode.has(code)) dbByCode.set(code, row);
+        if (!dbByCode.has(code)) dbByCode.set(code, []);
+        dbByCode.get(code).push(row);
       }
     }
 
@@ -235,18 +240,20 @@ export async function previewSyncCards() {
     const updatedCards = [];
     let unchangedCount = 0;
     const matchedDbIds = new Set();
-    const remoteIds = new Set();
+    const remoteIds = new Set(allCards.map(c => c.id));
 
     for (const raw of allCards) {
       const norm = normalizeRiftHuntCard(raw);
-      remoteIds.add(norm.id);
 
       let dbRow = dbById.get(norm.id);
       let legacyId = null;
 
       if (!dbRow && norm.card_code) {
-        const legacyMatch = dbByCode.get(norm.card_code);
-        if (legacyMatch && legacyMatch.id !== norm.id && !remoteIds.has(legacyMatch.id)) {
+        const candidates = dbByCode.get(norm.card_code) || [];
+        const legacyMatch = candidates.find(
+          row => row.id !== norm.id && !remoteIds.has(row.id) && !matchedDbIds.has(row.id)
+        );
+        if (legacyMatch) {
           dbRow = legacyMatch;
           legacyId = legacyMatch.id;
         }
@@ -330,7 +337,7 @@ export async function applySyncChanges({ upsertIds = [], deleteIds = [] } = {}) 
 
     let upsertedCount = 0;
     if (selectedCards.length > 0) {
-      await migrateLegacyCardIds(client, selectedCards);
+      await migrateLegacyCardIds(client, selectedCards, allCards);
       await batchUpsertCards(client, selectedCards);
       upsertedCount = selectedCards.length;
     }
